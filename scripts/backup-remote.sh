@@ -10,7 +10,7 @@
 #   3. prunes remote snapshots older than REMOTE_KEEP days.
 #
 # Run it from cron as the app user, e.g. (daily at 03:07):
-#   7 3 * * * frankenphp /opt/caddy/monster.kawasu.wtf/scripts/backup-remote.sh >> /var/log/monster-backup.log 2>&1
+#   7 3 * * * frankenphp /opt/caddy/monster.warpstrand.com/scripts/backup-remote.sh >> /var/log/monster-backup.log 2>&1
 #
 # NOTE: this script must run as the app user (frankenphp) so it can read
 # data/ and use that user's SSH key. Set up passwordless SSH from frankenphp
@@ -19,7 +19,7 @@
 set -euo pipefail
 
 # ---- CONFIG (edit these) ---------------------------------------------------
-DEPLOY_DIR="/opt/caddy/monster.kawasu.wtf"   # project root (parent of web/)
+DEPLOY_DIR="/opt/caddy/monster.warpstrand.com"   # project root (parent of web/)
 APP_USER="frankenphp"                         # user that owns data/
 REMOTE_USER="sysbackup"                       # SSH user on the other server
 REMOTE_HOST="zen.kawasu.wtf"                   # hostname / IP / ssh-config alias

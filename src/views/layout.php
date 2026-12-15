@@ -89,6 +89,6 @@ use function Monster\csrfToken;
     <?php endif; ?>
     <?= $body ?>
 </main>
-<footer class="foot">monster.kawasu.wtf · energy-drink side hustle tracker</footer>
+<footer class="foot">monster.warpstrand.com · energy-drink side hustle tracker</footer>
 </body>
 </html>
