@@ -27,6 +27,15 @@ if (session_status() === PHP_SESSION_NONE) {
         session_save_path($sessDir);
         // 'files' is the safe, dependency-free shared handler; Redis/etc. would need ext.
         ini_set('session.save_handler', 'files');
+        // Clean up our own expired session files. Debian/Ubuntu ship
+        // session.gc_probability = 0 and rely on a cron job that only cleans the
+        // php.ini save_path, never this custom directory, so without this the
+        // files would pile up forever. Run GC on ~1% of session starts and drop
+        // files idle for more than 8h: that is the app's absolute session cap
+        // (and well past the 30-min idle timeout), so no live session is removed.
+        ini_set('session.gc_probability', '1');
+        ini_set('session.gc_divisor', '100');
+        ini_set('session.gc_maxlifetime', '28800');
     }
 }
 
