@@ -33,6 +33,17 @@ final class Storage
         if (!is_dir($dir)) {
             mkdir($dir, 0o750, true);
         }
+        // The database holds password hashes and the API token: owner-only (0600).
+        // A new file is created empty and locked down BEFORE SQLite opens it, and
+        // an existing file with looser permissions is tightened. SQLite gives its
+        // -wal/-shm side files the same mode as the main file. (umask() is avoided:
+        // it is process-wide and unsafe in threaded SAPIs.)
+        if (!is_file($file)) {
+            @touch($file);
+        }
+        if (is_file($file) && (fileperms($file) & 0o077) !== 0) {
+            @chmod($file, 0o600);
+        }
         $this->pdo = new \PDO('sqlite:' . $file);
         $this->pdo->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
         $this->pdo->setAttribute(\PDO::ATTR_DEFAULT_FETCH_MODE, \PDO::FETCH_ASSOC);

@@ -131,6 +131,9 @@ find "$DEST" -path "$DEST/data" -prune -o -exec chmod u=rwX,go=rX {} +
 mkdir -p "$DEST/data"
 chown -R "$APP_USER:$APP_USER" "$DEST/data"
 chmod 750 "$DEST/data"
+# The live database (and its -wal/-shm side files) holds password hashes and
+# the API token: readable by the app user only.
+find "$DEST/data" -maxdepth 1 -type f -name 'db.sqlite*' -exec chmod 600 {} +
 # Backups hold the business data: readable by the app user only. Also tightens
 # any snapshots written before backups were made 0600.
 if [[ -d "$DEST/data/backups" ]]; then

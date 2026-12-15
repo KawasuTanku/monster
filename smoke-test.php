@@ -332,6 +332,11 @@ if (preg_match('/href="\/backup\/download\?file=([^"]+)"/', $backupPage2, $m2)) 
     $after = curl("$base/backup/restore", $cookie, 'POST', ['csrf' => $csrfBk, 'file' => $fname]);
     assertHas($after, 'Restored from', 'restore reports success');
 }
+// 12d-0) SECURITY: the live database file is owner-only.
+clearstatcache();
+$dbMode = fileperms($root . '/data/db.sqlite') & 0o777;
+assertHas($dbMode === 0o600 ? 'ok' : '', 'ok', sprintf('db.sqlite is mode 0600 (got %o)', $dbMode));
+
 // 12d-1) SECURITY: backups hold business data only, are 0600, and restore keeps accounts.
 $bkFiles = glob($root . '/data/backups/*.json') ?: [];
 assertHas($bkFiles !== [] ? 'ok' : '', 'ok', 'backup files exist on disk');
