@@ -8,11 +8,57 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Tabs**: customers who pay later, with charges (optionally linked to an
+  inventory item), payments and a running balance; receivables on the dashboard.
+- **Read-only JSON API** (`/api/inventory`, `/api/inventory/low`,
+  `/api/inventory/{id}`, `/api/report/summary`, `/api/report/monthly`,
+  `/api/stats`) with an admin-managed bearer token, plus `monster-status.sh`.
+- **Velocity-based reordering**: reorder point and restock quantity from recent
+  sales, with global safety / coverage / lookback days in Settings.
+- **Discontinued** flag for inventory items; discontinued and zero-stock items
+  are hidden behind a toggle and left out of linked-transaction dropdowns.
+- **Backup upload/import** on the Backups page.
+- **Mobile web app**: manifest and icons, bottom tab bar, add forms in a bottom
+  sheet, page transitions.
+- `bin/create-admin.php`: create or reset an admin from the shell (recovery).
 - **Managed dev server** (`bin/dev-server`): single fixed-port PHP dev server
   (default `127.0.0.1:8010`) with `start`/`stop`/`restart`/`status` subcommands.
   `start` reclaims the port from any stray `php -S` bound to it, so we stop
   accumulating orphaned dev servers across sessions. Override the port with
   `MONSTER_DEV_PORT`.
+
+### Changed
+- **Hosting moved** from FrankenPHP to Caddy + PHP-FPM 8.3 (pool user
+  `www-data`) at monster.warpstrand.com, with a public TLS certificate that
+  Caddy obtains and renews via the ACME DNS challenge (Porkbun). `deploy-caddyfile.example` now shows that setup.
+- **Backups hold business data only**: transactions, inventory, customers, tab
+  payments, budgets and restock settings. No users, password hashes, API token
+  or login-lockout state. Restore never changes accounts or the API token, and
+  older full backups are accepted with those parts ignored.
+- **deploy.sh rewritten**: stops on any error; takes a `pre-deploy` snapshot
+  instead of copying `data/` out and back (which could lose or roll back data);
+  code is root-owned and read-only to the app, only `data/` belongs to
+  `www-data`; verified Composer download; reloads PHP-FPM instead of
+  restarting Caddy; removes files deleted upstream from `web/`, `src/`, `bin/`.
+- CLI snapshots (`bin/backup.php`) are named in America/Chicago time, like the
+  web app's.
+- Smoke test starts from, and cleans up, a fresh test data directory.
+
+### Security
+- "Delete all transactions" is admin-only (it was open to members).
+- Sessions end when the user is deleted or their password changes; changing
+  your own password keeps the current session.
+- Strict session mode (session IDs the server didn't issue are rejected) and a
+  `Permissions-Policy` header.
+- Confirm dialogs read their text from `data-confirm` attributes instead of
+  inline JS built from usernames/backup names (script injection).
+- CSV export neutralizes spreadsheet formulas (`= + - @` prefixed with `'`).
+- `db.sqlite` and backup files are `0600`, owner-only.
+- CSRF check on logout; CSRF token rotated on login.
+
+### Fixed
+- Expired session files in `data/sessions/` are now cleaned up (Ubuntu's PHP
+  cleanup cron never covered the app's own session directory).
 
 ## [0.2.0] - 2026-08-19
 
@@ -39,7 +85,7 @@ Inventory intelligence, profitability, and off-box backups.
   **Restock Qty** / **Restock Cost** header columns, aligned under their own
   headers.
 
-
+## [0.1.0] - 2026-08-19
 
 First tagged release of the Monster P&L tracker — a login-protected,
 FrankenPHP-served profit & loss tracker.

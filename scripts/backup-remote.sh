@@ -2,6 +2,13 @@
 #
 # backup-remote.sh — push Monster's local JSON snapshots to a remote server.
 #
+# STATUS: NOT IN USE. This script is not scheduled on the current server
+# (PHP-FPM as www-data); it dates from the old FrankenPHP install, and its
+# APP_USER / cron line below still name the old `frankenphp` user. A pull-based
+# backup to a home NAS is planned to replace it. Do not install it as-is: it
+# would also need an SSH key for the app user, and `rsync --delete` mirrors
+# local deletions onto the remote.
+#
 # Strategy: the app already writes portable JSON dumps to data/backups/
 # (daily-*.json + manual monster-*.json, see src/Backup.php). This script:
 #   1. forces a fresh dump (as the app user, so it can read data/),

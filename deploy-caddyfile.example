@@ -1,32 +1,33 @@
+# Example Caddy config for Monster: Caddy + PHP-FPM (mirrors production).
+#
+# Production layout:
+#   - code in /opt/caddy/monster.warpstrand.com (deployed by deploy.sh)
+#   - only web/ is the document root; data/ is never served
+#   - PHP runs in PHP-FPM 8.3 (check the socket with: ls /run/php/)
+#
+# TLS: Caddy obtains and renews the certificate itself using the ACME DNS
+# challenge through the registrar's API (Porkbun), so no inbound port is needed
+# for validation. This needs a Caddy build with the porkbun DNS module, and the
+# API credentials come from the environment, never from this file. Keep that
+# environment file root-only (chmod 600): the Porkbun key can change the
+# domain's DNS.
+
 {
-	http_port 8080
-	https_port 8443
-#	auto_https off
-	frankenphp {
-		# max_requests is a GLOBAL FrankenPHP option (not a worker subdirective):
-		# it recycles every worker after N requests to shed slow memory growth.
-		# It applies to all workers on this FrankenPHP instance, not per-worker.
-		max_requests 10000
+	email admin@example.com   # real address: certificate/ACME notices go here
+	acme_dns porkbun {
+		api_key        {env.PORKBUN_API_KEY}
+		api_secret_key {env.PORKBUN_API_SECRET_KEY}
 	}
-	order php_server before file_server
 }
 
-# HTTP on 8080 -> redirect monster.warpstrand.com to HTTPS on 8443.
-# Scoped to this host so other sites you add on :8080 are unaffected.
-:8080 {
-	@monster host monster.warpstrand.com
-	redir @monster https://monster.warpstrand.com:8443{uri} permanent
-}
-
-# HTTPS on 8443 with a FrankenPHP-managed internal (self-signed) cert
-monster.warpstrand.com:8443 {
-	tls internal
+monster.warpstrand.com {
 	root * /opt/caddy/monster.warpstrand.com/web
-	php_server {
-		worker {
-			file /opt/caddy/monster.warpstrand.com/web/index.php
-			num 2
-		}
-	}
+
+	# Optional: compress responses (smaller CSS/JS/HTML transfers).
+	# encode zstd gzip
+
+	# Sends every request that isn't a real file to index.php (the router).
+	php_fastcgi unix//run/php/php8.3-fpm.sock
+
 	file_server
 }

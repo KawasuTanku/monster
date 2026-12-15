@@ -188,8 +188,8 @@ final class Auth
     /**
      * Best-effort client IP for the brute-force lockout.
      *
-     * This app runs behind FrankenPHP/Caddy on the same host, with no untrusted
-     * proxy in front, so REMOTE_ADDR is the trustworthy value. We deliberately do
+     * Caddy talks to PHP-FPM directly on the same host and passes the real client
+     * address, with no other proxy in front, so REMOTE_ADDR is the trustworthy value. We deliberately do
      * NOT honor X-Forwarded-For here: a real client can spoof that header, which
      * would let an attacker rotate XFF each attempt and bypass the per-IP lockout.
      * If a trusted reverse proxy is ever added, restrict XFF to that proxy's

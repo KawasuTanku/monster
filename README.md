@@ -1,106 +1,200 @@
 # Monster — Energy-Drink P&L Tracker
 
 A small, login-protected **profit & loss tracker** for a side business selling
-energy drinks. Hosted at **monster.warpstrand.com** behind Caddy.
+energy drinks. Hosted at **monster.warpstrand.com** (Caddy + PHP-FPM).
 
 ## What it does
 
-- **Login-protected, multi-user** (hashed passwords, session cookies).
-  The first account created during setup is an **admin**; admins can add
-  co-workers as **members**. All users share the same transaction ledger.
-- Record **sales** (money in) and **expenses** (money out) with date, category, note.
-- **Dashboard** with revenue / expenses / net profit and a per-category breakdown.
-- **Report** view of every entry, with filtering and CSV export.
-- **Inventory** tracking per can: stock levels, unit cost/price, reorder
-  thresholds (low-stock flagged), and total capital tied up in stock.
-- Edit / delete entries, change password, reset all data.
+- **Login-protected, multi-user** (hashed passwords, session cookies), with
+  **admin** and **member** roles. Everyone shares the same ledger.
+- Record **sales** (money in) and **expenses** (money out) with date, category
+  and note; search, paginate, edit, duplicate and delete entries.
+- **Dashboard**: revenue / expenses / net profit, money owed on tabs, stock
+  value and low-stock warnings.
+- **Report**: filter by type, category and date range; monthly ROI chart and
+  breakdown; **budget vs actual** per category; export to **CSV** or **PDF**.
+- **Inventory** per can: stock levels, unit cost (weighted average across
+  restocks), unit price, per-item profit, and a **discontinued** flag.
+  Sales and expenses can be linked to an item to move stock automatically.
+- **Reorder report** (`/report/reorder`): items to restock, based on a manual
+  threshold or on recent **sales velocity** (safety / coverage / lookback days
+  set in Settings).
+- **Tabs**: customers who pay later; charges, payments and running balance.
+- **Backups**: automatic daily and manual snapshots of the business data, with
+  download, upload, restore and delete (admins only).
+- **Read-only JSON API** with a bearer token (see [API](#api)).
+- Installable on phones as a web app (manifest + mobile layout).
 
 ## Architecture
 
 ```
 monster/
-├── web/
-│   ├── index.php        # front controller + router (FrankenPHP php_server)
-│   └── assets/style.css # dark UI
+├── web/                    # document root (the only directory served)
+│   ├── index.php           # front controller + router + API
+│   ├── manifest.json       # web-app manifest
+│   └── assets/             # style.css, mobile.css, mobile.js, icons
 ├── src/
-│   ├── App.php          # wiring + data-dir resolution
-│   ├── Storage.php      # SQLite-backed storage (no DB server; single db.sqlite file)
-│   ├── Transaction.php  # domain object (sale/expense, signed amounts)
-│   ├── TransactionRepository.php
-│   ├── Auth.php         # multi-user session auth, roles, hashed passwords
-│   ├── helpers.php      # e()/money()/csrf*/flash helpers
-│   └── views/           # login, dashboard, transactions, report, settings, users, backup, layout
-├── data/db.sqlite      # <-- created at runtime (OUTSIDE doc root, not web-served)
-├── composer.json
-├── smoke-test.php       # headless end-to-end test
-└── deploy.sh            # pull + install into the Caddy doc root
+│   ├── App.php             # wiring + data-dir resolution
+│   ├── Storage.php         # SQLite storage (single data/db.sqlite file)
+│   ├── Auth.php            # sessions, roles, hashed passwords, login lockout
+│   ├── Backup.php          # JSON snapshots of the business data
+│   ├── Transaction*.php    # sales/expenses + repository
+│   ├── Inventory*.php      # stock items + repository
+│   ├── Customer*.php, TabPayment*.php   # tabs
+│   ├── Pdf.php, ReportPdf.php           # dependency-free PDF export
+│   ├── helpers.php         # escaping, CSRF, flash, security headers, CSV/SVG helpers
+│   └── views/              # page templates + layout
+├── bin/
+│   ├── backup.php          # CLI: take a snapshot now
+│   ├── create-admin.php    # CLI: create/reset an admin (recovery)
+│   └── dev-server          # local dev server manager
+├── scripts/backup-remote.sh  # off-box push to zen (not in use; see Backups)
+├── monster-status.sh       # prints key numbers via the API
+├── data/                   # created at runtime, gitignored, never web-served
+│   ├── db.sqlite           # the database (mode 0600)
+│   ├── backups/            # JSON snapshots (mode 0600)
+│   └── sessions/           # PHP session files
+├── deploy.sh               # deploy / update on the server
+├── deploy-caddyfile.example
+└── smoke-test.php          # end-to-end test
 ```
 
-### Why SQLite (not JSON, not a database server)?
+There are no third-party PHP packages: Composer only builds the autoloader.
 
-FrankenPHP on this host ships **both `pdo_sqlite` and `sqlite3`** (verified live on
-FrankenPHP v1.12.7 / PHP 8.5), so a real SQL database is available with zero extra
-setup — no DB server to run, no PDO/sqlite extension to install. A single
-`data/db.sqlite` file gives transactional writes, real SQL aggregation, and JOINs
-(which an earlier JSON-file store faked in PHP). The `Storage` class is the only
-thing that knows data lives on disk, so the storage engine stays localized.
+### Why SQLite?
 
-**Migrating from the old JSON store:** if a legacy `data/db.json` is found next to
-`db.sqlite` on first boot, it is imported automatically (and renamed to
-`db.json.imported`) — no manual step. Backup snapshots are portable JSON dumps of the
-store, so they restore onto either backend.
+PHP ships `pdo_sqlite`, so a real SQL database needs no server and no setup: one
+`data/db.sqlite` file with transactional writes. `Storage` is the only class
+that knows how data is stored.
+
+**Migrating from the old JSON store:** if a legacy `data/db.json` is found on
+first boot it is imported automatically and renamed to `db.json.imported`.
 
 ## Running locally
 
-Use the managed dev server (single fixed port, no orphaned processes):
-
 ```bash
-composer install
-bin/dev-server start     # http://127.0.0.1:8010  -> first visit triggers account setup
-bin/dev-server status    # is it up? (http status check)
-bin/dev-server stop      # tear it down
-# override the port with MONSTER_DEV_PORT=8080 bin/dev-server start
+composer install         # builds vendor/autoload.php (no dependencies to download)
+bin/dev-server start     # http://127.0.0.1:8010 -> first visit asks you to create the admin
+bin/dev-server status
+bin/dev-server stop
+# other port: MONSTER_DEV_PORT=8080 bin/dev-server start
 ```
 
-Bare one-liner still works too: `php -S 127.0.0.1:8000 web/index.php` (note: that
-spins up a second server on 8000 — prefer `bin/dev-server` to avoid orphans).
+`php -S 127.0.0.1:8000 web/index.php` also works, but `bin/dev-server` avoids
+leaving stray servers running.
 
 ## Tests
 
 ```bash
-php smoke-test.php   # boots php -S, drives the full flow with curl, asserts markers
+php smoke-test.php   # boots php -S on ports 8137/8138, drives the app with curl
 ```
+
+> **Warning:** the smoke test **deletes the repo's `data/` directory** and
+> replaces it with a throwaway test store. Never run it in a checkout whose
+> `data/` you want to keep (and never on the server).
 
 ## Deploying
 
-The site is served from `/opt/caddy/monster.warpstrand.com/web` (owned by `frankenphp`).
-Run on the server as root / via sudo:
+Production: Caddy serves `/opt/caddy/monster.warpstrand.com/web` and passes PHP
+to **PHP-FPM 8.3**, whose pool runs as **`www-data`**. Caddy obtains and renews
+the TLS certificate automatically through the ACME DNS challenge (Porkbun API).
+See `deploy-caddyfile.example`.
+
+Deploy or update from the server, as root:
 
 ```bash
 sudo ./deploy.sh
 ```
 
-On first load, visit `https://monster.warpstrand.com/setup` and create the admin
-account. After that, admins can add co-workers via **Users** in the nav.
+It:
+
+1. takes a `pre-deploy` snapshot with `bin/backup.php` (and stops if that fails),
+2. syncs the code to `origin/main` (`data/` and `vendor/` are never touched),
+3. builds the autoloader,
+4. makes the code **root-owned and read-only** to the app; only `data/` is
+   owned by `www-data`. `db.sqlite` and backups are set to `0600`,
+5. reloads PHP-FPM so the new code is picked up.
+
+**First install:** until an account exists, whoever opens `/setup` first becomes
+admin. Create the admin from the shell instead:
+
+```bash
+sudo -u www-data php bin/create-admin.php <username>
+```
 
 ## Users & roles
 
-- **Admin** — full access, plus user management (create / change role / remove).
-  The first account (created at `/setup`) is always an admin, and the **last
-  admin can never be demoted or deleted** (guards against locking everyone out).
-- **Member** — can view the dashboard/report and record transactions, but cannot
-  manage users.
+- **Admin**: everything, plus user management, backups, budgets, restock
+  defaults, the API token, and "Delete all transactions". The **last admin can
+  never be demoted or deleted**.
+- **Member**: dashboard, transactions, report and exports, inventory and tabs
+  (including edit and delete), and changing their own password.
+
+Locked out, or forgot the admin password? On the server:
+
+```bash
+sudo -u www-data php bin/create-admin.php <username> --reset
+```
+
+This sets a new password, makes the user an admin and clears their login lockout.
+The password is typed at a prompt, never on the command line.
 
 A legacy single-owner install (credentials stored under `settings`) is migrated
-into the `users` collection automatically on first run, with the original owner
-promoted to admin — no manual step required.
+into the users table automatically, with the owner as admin.
+
+## Backups
+
+- A **daily snapshot** (`daily-YYYYMMDD.json`) is taken on the first request of
+  each day the site is used; the 14 newest are kept. **Manual** snapshots
+  (`monster-…json`, including `pre-deploy` ones) are kept until deleted.
+- Take one from the shell with `sudo -u www-data php bin/backup.php [label]`.
+- Snapshots hold the **business data only**: transactions, inventory,
+  customers, tab payments, budgets and restock settings. They contain **no
+  user accounts, password hashes, API token or login-lockout state**.
+- **Restoring never changes accounts or the API token**, so it cannot lock
+  anyone out. Older full backups that still contain users are accepted; those
+  parts are ignored.
+- After a total loss: create an admin with `bin/create-admin.php`, sign in,
+  then upload and restore a snapshot on the Backups page.
+- **Off-site copies are not set up yet.** `scripts/backup-remote.sh` (push to
+  zen) is not scheduled on the current server; a pull-based backup to a home
+  NAS is planned instead.
+
+## API
+
+Read-only JSON, authenticated with `Authorization: Bearer <token>`. An admin
+creates or regenerates the token in **Settings**. All endpoints are `GET`:
+
+| Endpoint | Returns |
+| --- | --- |
+| `/api/inventory` | all items with velocity / reorder metrics |
+| `/api/inventory/low` | only items that need reordering |
+| `/api/inventory/{id}` | one item |
+| `/api/report/summary` | revenue, expenses, net, per-category totals |
+| `/api/report/monthly` | monthly ROI series |
+| `/api/stats` | low-stock count, stock value, transactions in the last 7 days |
+
+`monster-status.sh` prints revenue, net profit and the low-stock count. Put the
+token in its `API_KEY` variable locally; don't commit it.
 
 ## Security notes
 
-- Passwords are stored fully hashed (never plaintext); verification uses a constant-time check.
-- Session cookie is `HttpOnly`, `SameSite=Lax`, and `Secure` when behind HTTPS.
-- All state-changing forms carry a CSRF token verified server-side.
-- The `/users` management area is admin-only (403 for members).
-- `data/db.sqlite` lives outside the document root, so it is never web-served.
-- Backup snapshots are written to `data/backups/` (gitignored); they are portable
-  JSON dumps of the store, not raw copies of the sqlite file.
+- **Passwords**: bcrypt (cost 13). Login locks a username and IP for 15 minutes
+  after 5 failures.
+- **Sessions**: cookie is `HttpOnly`, `SameSite=Lax` and `Secure` over HTTPS;
+  new session ID on login; strict mode (unknown IDs are rejected); 30-minute
+  idle and 8-hour absolute timeout. Deleting a user or changing their password
+  ends their other sessions. Expired session files are cleaned up automatically.
+- **CSRF**: every state-changing form carries a token checked on the server.
+- **Authorization**: admin-only areas return 403 to members, enforced on the
+  server, not just hidden in the UI.
+- **Output**: all user text is HTML-escaped; confirm dialogs read their text
+  from `data-confirm` attributes (no inline JS built from data); CSV cells
+  that start with `= + - @` are prefixed with `'` to block spreadsheet formulas.
+- **Headers**: HSTS, CSP, `X-Frame-Options: DENY`, `nosniff`,
+  `Referrer-Policy: no-referrer`, and a `Permissions-Policy` denying camera,
+  microphone, location and other unused features. (The CSP still allows inline
+  scripts; moving them into files would let it drop `'unsafe-inline'`.)
+- **Files**: `data/` lives outside the web root. `db.sqlite` and backups are
+  `0600`, owned by `www-data`; the code is root-owned, so the app cannot
+  modify itself.

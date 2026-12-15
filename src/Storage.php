@@ -12,8 +12,8 @@ namespace Monster;
  * API the app was written against (getList/find/put/delete over collections, plus
  * a settings namespace), implemented on top of a single SQLite file.
  *
- * Why SQLite instead of the old JSON file: the FrankenPHP runtime (PHP 8.5 /
- * FrankenPHP v1.12+) ships both pdo_sqlite and sqlite3, so a real database is
+ * Why SQLite instead of the old JSON file: PHP ships pdo_sqlite (on the
+ * current PHP-FPM 8.3 host and on FrankenPHP alike), so a real database is
  * available without extra setup. SQLite gives us transactional writes, real
  * aggregation, and JOINs that the JSON layer used to fake in PHP.
  *
