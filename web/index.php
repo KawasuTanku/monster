@@ -19,6 +19,10 @@ use Monster\TabPayment;
 // at a writable path so login state is consistent regardless of which worker serves
 // a request. Harmless in traditional (per-request) SAPIs too.
 if (session_status() === PHP_SESSION_NONE) {
+    // Strict mode: PHP refuses session IDs it did not generate itself and issues
+    // a fresh one instead, so an attacker cannot plant a chosen ID in a victim's
+    // browser (session fixation). PHP's default is off.
+    ini_set('session.use_strict_mode', '1');
     $sessDir = __DIR__ . '/../data/sessions';
     if (!is_dir($sessDir)) {
         @mkdir($sessDir, 0o750, true);

@@ -147,6 +147,11 @@ function securityHeaders(): void
     header('X-Content-Type-Options: nosniff');
     header('X-Frame-Options: DENY');
     header('Referrer-Policy: no-referrer');
+    // The app uses none of these browser features: deny them outright so an
+    // injected script or a hostile embed cannot ask for them either.
+    // (clipboard-write stays allowed: the API token "Copy" button needs it.)
+    header('Permissions-Policy: accelerometer=(), camera=(), geolocation=(), gyroscope=(), '
+        . 'magnetometer=(), microphone=(), payment=(), usb=()');
     header("Content-Security-Policy: default-src 'self'; "
         . "script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
         . "img-src 'self' data:; object-src 'none'; base-uri 'self'");

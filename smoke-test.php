@@ -105,6 +105,17 @@ echo "Running smoke test against $base\n";
 $r = curl("$base/", $cookie);
 assertHas($r, '/login', 'root serves page (unconfigured)');
 
+// 1a) SECURITY: Permissions-Policy header, and strict session mode (a session
+// ID the server never issued is rejected and replaced, not adopted).
+$chH = curl_init("$base/login");
+curl_setopt_array($chH, [CURLOPT_RETURNTRANSFER => true, CURLOPT_HEADER => true,
+    CURLOPT_HTTPHEADER => ['Cookie: PHPSESSID=attackerchosenid1234567890']]);
+$hdrs = (string) curl_exec($chH);
+curl_close($chH);
+assertHas($hdrs, 'Permissions-Policy: accelerometer=()', 'Permissions-Policy header is sent');
+assertHas(preg_match('/Set-Cookie: PHPSESSID=(?!attackerchosenid)/i', $hdrs) ? 'ok' : '', 'ok', 'strict mode replaces an unknown session ID');
+assertMissing(implode("\n", glob($root . '/data/sessions/*attackerchosenid*') ?: []), 'attackerchosenid', 'no session file created for the planted ID');
+
 // 2) Setup the account.
 $r = curl("$base/setup", $cookie, 'POST', ['user' => 'john', 'pass' => 'supersecret']);
 assertHas($r, 'Dashboard', 'setup creates account and lands on dashboard');
