@@ -163,21 +163,41 @@ SQL);
         }
     }
 
+    /** Backup file format marker and version written by exportDump(). */
+    public const DUMP_FORMAT = 'monster-backup';
+    public const DUMP_VERSION = 2;
+
     /**
-     * Serialize the whole store as a plain array (the same shape as the legacy
-     * db.json). Used by Backup to produce portable, human-readable snapshots.
-     * @return array{transactions: list<array<string, mixed>>, inventory: list<array<string, mixed>>, users: list<array<string, mixed>>, settings: array<string, mixed>}
+     * Settings that are business data and travel with a backup. Everything else
+     * (apiToken, login throttle state, legacy credentials) is deliberately left
+     * out of backups and never overwritten by a restore. This is an allowlist so
+     * a newly added sensitive setting is excluded by default.
+     */
+    public const BACKUP_SETTINGS = ['budgets', 'safetyDays', 'coverageDays', 'lookbackDays'];
+
+    /**
+     * Serialize the business data as a plain array. Used by Backup to produce
+     * portable, human-readable snapshots.
+     *
+     * Accounts are intentionally NOT included: no users, password hashes, API
+     * token, or throttle state ever land in a backup file. After a total loss,
+     * create an admin with /setup or bin/create-admin.php, then restore.
+     * @return array<string, mixed>
      */
     public function exportDump(): array
     {
         $settings = [];
-        foreach ($this->pdo->query('SELECT key, value FROM settings')->fetchAll() as $r) {
-            $settings[$r['key']] = json_decode($r['value'], true);
+        foreach (self::BACKUP_SETTINGS as $key) {
+            $value = $this->getSetting($key);
+            if ($value !== null) {
+                $settings[$key] = $value;
+            }
         }
         return [
+            'format' => self::DUMP_FORMAT,
+            'version' => self::DUMP_VERSION,
             'transactions' => $this->getList('transactions'),
             'inventory' => $this->getList('inventory'),
-            'users' => $this->getList('users'),
             'settings' => $settings,
             'customers' => $this->getList('customers'),
             'tab_payments' => $this->getList('tab_payments'),
@@ -185,34 +205,40 @@ SQL);
     }
 
     /**
-     * Replace the entire store with the given dump (same shape as exportDump() /
-     * a legacy db.json). Runs in a single transaction so a half-written restore
-     * can never leave the store corrupted.
+     * Replace the business data with the given dump. Runs in a single
+     * transaction so a half-written restore can never leave the store corrupted.
+     *
+     * Users and non-business settings (API token, throttle) are never touched,
+     * so restoring cannot lock anyone out. Older full backups that still carry
+     * a `users` list or an apiToken are accepted, but those parts are ignored.
      * @param array<string, mixed> $dump
      */
     public function loadDump(array $dump): void
     {
         $txCols = ['id', 'type', 'amount', 'category', 'note', 'date', 'createdAt', 'itemId', 'qty', 'customerId'];
         $invCols = ['id', 'sku', 'name', 'variant', 'qtyOnHand', 'unitCost', 'unitPrice', 'reorderAt', 'discontinued', 'supplier', 'createdAt', 'updatedAt'];
-        $userCols = ['id', 'username', 'password_hash', 'role', 'createdAt'];
         $custCols = ['id', 'name', 'note', 'createdAt'];
         $payCols = ['id', 'customerId', 'amount', 'date', 'note', 'createdAt'];
+
+        $settings = is_array($dump['settings'] ?? null) ? $dump['settings'] : [];
 
         $this->pdo->exec('BEGIN');
         try {
             $this->pdo->exec('DELETE FROM transactions');
             $this->pdo->exec('DELETE FROM inventory');
-            $this->pdo->exec('DELETE FROM users');
-            $this->pdo->exec('DELETE FROM settings');
             $this->pdo->exec('DELETE FROM customers');
             $this->pdo->exec('DELETE FROM tab_payments');
             $this->insertRows('transactions', $txCols, $dump['transactions'] ?? []);
             $this->insertRows('inventory', $invCols, $dump['inventory'] ?? []);
-            $this->insertRows('users', $userCols, $dump['users'] ?? []);
             $this->insertRows('customers', $custCols, $dump['customers'] ?? []);
             $this->insertRows('tab_payments', $payCols, $dump['tab_payments'] ?? []);
-            foreach (($dump['settings'] ?? []) as $k => $v) {
-                $this->setSetting((string) $k, $v);
+            $del = $this->pdo->prepare('DELETE FROM settings WHERE key = ?');
+            foreach (self::BACKUP_SETTINGS as $key) {
+                if (array_key_exists($key, $settings)) {
+                    $this->setSetting($key, $settings[$key]);
+                } else {
+                    $del->execute([$key]); // back to the built-in default
+                }
             }
             $this->pdo->exec('COMMIT');
         } catch (\Throwable $e) {

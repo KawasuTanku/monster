@@ -32,6 +32,7 @@ final class Auth
     private const SESSION_IDLE = 1800;      // 30m of inactivity before logout
     private const TS_LOGIN = 'monster_login';
     private const TS_LAST = 'monster_last';
+    private const CRED_STAMP = 'monster_cred';
 
     public function __construct(private Storage $storage) {}
 
@@ -336,8 +337,35 @@ final class Auth
         $_SESSION[self::SESSION_KEY] = $username;
         $_SESSION[self::TS_LOGIN] = time();
         $_SESSION[self::TS_LAST] = time();
+        $_SESSION[self::CRED_STAMP] = self::credentialStamp($this->findUser($username) ?? []);
         $_SESSION['csrf'] = bin2hex(random_bytes(24)); // rotate token on login
         return true;
+    }
+
+    /**
+     * Fingerprint of a user's current password hash. Stored in the session at
+     * login and re-checked on every request, so changing or resetting a password
+     * ends every other session of that user. Never exposes the hash itself.
+     * @param array<string, mixed> $user
+     */
+    private static function credentialStamp(array $user): string
+    {
+        return hash('sha256', 'monster-session|' . (string) ($user['password_hash'] ?? ''));
+    }
+
+    /**
+     * Re-stamp the current session after the signed-in user changes their own
+     * password, so that change does not log *this* session out (other sessions
+     * of the same user are still invalidated).
+     */
+    public function refreshCredentialStamp(): void
+    {
+        $this->startSession();
+        $u = isset($_SESSION[self::SESSION_KEY]) ? $this->findUser((string) $_SESSION[self::SESSION_KEY]) : null;
+        if ($u !== null) {
+            session_regenerate_id(true);
+            $_SESSION[self::CRED_STAMP] = self::credentialStamp($u);
+        }
     }
 
     public function logout(): void
@@ -360,7 +388,16 @@ final class Auth
         // activity) has elapsed -> expire the session and force re-auth.
         if (($login > 0 && $now - $login > self::SESSION_ABSOLUTE)
             || ($last > 0 && $now - $last > self::SESSION_IDLE)) {
-            unset($_SESSION[self::SESSION_KEY], $_SESSION[self::TS_LOGIN], $_SESSION[self::TS_LAST]);
+            unset($_SESSION[self::SESSION_KEY], $_SESSION[self::TS_LOGIN], $_SESSION[self::TS_LAST], $_SESSION[self::CRED_STAMP]);
+            return false;
+        }
+        // The account must still exist and its password must not have changed
+        // since this session logged in. Deleting a user or resetting their
+        // password therefore ends their sessions immediately.
+        $u = $this->findUser((string) $_SESSION[self::SESSION_KEY]);
+        $stamp = $_SESSION[self::CRED_STAMP] ?? null;
+        if ($u === null || !is_string($stamp) || !hash_equals(self::credentialStamp($u), $stamp)) {
+            unset($_SESSION[self::SESSION_KEY], $_SESSION[self::TS_LOGIN], $_SESSION[self::TS_LAST], $_SESSION[self::CRED_STAMP]);
             return false;
         }
         // Sliding idle window: bump "last activity" on each authenticated request.

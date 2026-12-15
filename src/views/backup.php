@@ -7,7 +7,7 @@ use function Monster\csrfToken;
 use function Monster\money;
 ?>
 <h1>Backups</h1>
-<p class="muted">Full snapshots of <code><?= e($storagePath) ?></code>. A daily snapshot is taken automatically (kept 14 days). Backups are stored outside the web root and are not served directly.</p>
+<p class="muted">Snapshots of the business data in <code><?= e($storagePath) ?></code>: transactions, inventory, tabs, budgets and restock settings. User accounts, passwords and the API token are <strong>not</strong> included, and restoring never changes them. A daily snapshot is taken automatically (kept 14 days). Backups are stored outside the web root and are not served directly.</p>
 
 <section class="card">
     <h2>Import backup</h2>
@@ -44,12 +44,12 @@ use function Monster\money;
                 <form method="post" action="/backup/restore" class="inline">
                     <input type="hidden" name="csrf" value="<?= csrfToken() ?>">
                     <input type="hidden" name="file" value="<?= e($b['name']) ?>">
-                    <button type="submit" class="link" onclick="return confirm('Restore from <?= e($b['name']) ?>? Current data will be snapshotted first.')">restore</button>
+                    <button type="submit" class="link" data-confirm="<?= e('Restore from ' . $b['name'] . '? Current data will be snapshotted first.') ?>">restore</button>
                 </form>
                 <form method="post" action="/backup/delete" class="inline">
                     <input type="hidden" name="csrf" value="<?= csrfToken() ?>">
                     <input type="hidden" name="file" value="<?= e($b['name']) ?>">
-                    <button type="submit" class="link danger" onclick="return confirm('Delete backup <?= e($b['name']) ?>? This cannot be undone.')">delete</button>
+                    <button type="submit" class="link danger" data-confirm="<?= e('Delete backup ' . $b['name'] . '? This cannot be undone.') ?>">delete</button>
                 </form>
             </td>
         </tr>

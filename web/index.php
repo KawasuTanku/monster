@@ -385,13 +385,15 @@ if ($uri === '/report/export' && $method === 'GET') {
         fwrite($out, "\xEF\xBB\xBF");
         fputcsv($out, ['Date', 'Type', 'Category', 'Amount', 'Signed', 'Note']);
         foreach ($txns as $t) {
+            // Free-text fields go through csvCell() to block formula injection;
+            // the numeric columns are generated here and stay real numbers.
             fputcsv($out, [
-                $t->date,
-                $t->type,
-                $t->category,
+                \Monster\csvCell($t->date),
+                \Monster\csvCell($t->type),
+                \Monster\csvCell($t->category),
                 number_format($t->amount, 2, '.', ''),
                 number_format($t->signed(), 2, '.', ''),
-                $t->note,
+                \Monster\csvCell($t->note),
             ]);
         }
         fclose($out);
@@ -450,12 +452,14 @@ if ($uri === '/settings') {
 if ($uri === '/settings/password' && $method === 'POST') {
     if (csrfValid($_POST['csrf'] ?? null) && strlen($_POST['pass'] ?? '') >= 8) {
         $app->auth->setPassword($user, $_POST['pass']);
+        $app->auth->refreshCredentialStamp(); // keep this session; end the others
         setFlash('Password changed.');
     }
     header('Location: /settings'); return;
 }
 
 if ($uri === '/settings/reset' && $method === 'POST') {
+    if (!$isAdmin) { http_response_code(403); header('Location: /settings'); return; }
     if (csrfValid($_POST['csrf'] ?? null)) {
         $app->txns->deleteAll();
         setFlash('All transactions deleted.');

@@ -15,7 +15,6 @@ $cookie = tempnam(sys_get_temp_dir(), 'monster_cookie_');
 
 // Use a throwaway data dir so we don't touch the real db.json.
 $testData = $root . '/data_test';
-@mkdir($testData, 0o750, true);
 putenv("MONSTER_DATA_DIR=$testData");
 
 $descriptor = [
@@ -43,6 +42,8 @@ function rmrf(string $dir): void
 // Point the app's hardcoded data/ at our throwaway dir. Remove any existing
 // data/ or symlink first so the symlink is reliably created each run.
 rmrf($root . '/data');
+rmrf($testData);
+@mkdir($testData, 0o750, true);
 symlink($testData, $root . '/data');
 
 $proc = proc_open(PHP_BINARY . " -S $host " . escapeshellarg($root . '/web/index.php'), $descriptor, $pipes);
@@ -331,6 +332,58 @@ if (preg_match('/href="\/backup\/download\?file=([^"]+)"/', $backupPage2, $m2)) 
     $after = curl("$base/backup/restore", $cookie, 'POST', ['csrf' => $csrfBk, 'file' => $fname]);
     assertHas($after, 'Restored from', 'restore reports success');
 }
+// 12d-1) SECURITY: backups hold business data only, are 0600, and restore keeps accounts.
+$bkFiles = glob($root . '/data/backups/*.json') ?: [];
+assertHas($bkFiles !== [] ? 'ok' : '', 'ok', 'backup files exist on disk');
+$badPerm = array_filter($bkFiles, static fn($f) => (fileperms($f) & 0o777) !== 0o600);
+assertHas($badPerm === [] ? 'ok' : '', 'ok', 'all backup files are mode 0600');
+// Inspect the manual snapshot taken above (after budgets were saved); the daily
+// one sorts first but was taken on the very first request, before any data.
+$manual = array_values(array_filter($bkFiles, static fn($f) => str_starts_with(basename($f), 'monster-')));
+$bkJson = (string) file_get_contents($manual[0] ?? '/dev/null');
+assertMissing($bkJson, 'password_hash', 'backup contains no password hashes');
+assertMissing($bkJson, '"users"', 'backup contains no users list');
+assertMissing($bkJson, 'apiToken', 'backup contains no API token');
+assertMissing($bkJson, 'throttle', 'backup contains no login throttle state');
+assertHas($bkJson, '"format": "monster-backup"', 'backup carries a format marker');
+assertHas($bkJson, '"budgets"', 'backup keeps business settings (budgets)');
+assertHas($bkJson, '"transactions"', 'backup keeps transactions');
+// After the restore above, the admin must still be signed in and every account intact.
+assertHas(curl("$base/dashboard", $cookie), 'Dashboard', 'admin still signed in after restore');
+$usersAfterRestore = curl("$base/users", $cookie);
+assertHas($usersAfterRestore, 'alice', 'restore leaves user accounts in place');
+// An OLD-style full backup (with users + apiToken) must not replace accounts.
+$legacyUp = tempnam(sys_get_temp_dir(), 'monster_up_') . '.json';
+file_put_contents($legacyUp, json_encode([
+    'transactions' => [], 'inventory' => [], 'customers' => [], 'tab_payments' => [],
+    'users' => [['id' => 'evil', 'username' => 'evil', 'password_hash' => password_hash('evilpass1', PASSWORD_BCRYPT), 'role' => 'admin', 'createdAt' => 1]],
+    'settings' => ['apiToken' => 'planted-token', 'budgets' => ['Wholesale' => 100]],
+]));
+$chUp = curl_init("$base/backup/upload");
+curl_setopt_array($chUp, [
+    CURLOPT_RETURNTRANSFER => true, CURLOPT_COOKIEJAR => $cookie, CURLOPT_COOKIEFILE => $cookie,
+    CURLOPT_FOLLOWLOCATION => true,
+    CURLOPT_POSTFIELDS => ['csrf' => $csrfBk, 'backup' => new \CURLFile($legacyUp, 'application/json', 'old.json')],
+]);
+$upResp = (string) curl_exec($chUp);
+curl_close($chUp);
+@unlink($legacyUp);
+assertHas($upResp, 'Backup imported successfully', 'old-style backup upload is accepted');
+$pdoUp = new \PDO('sqlite:' . $root . '/data/db.sqlite');
+assertHas((int) $pdoUp->query("SELECT COUNT(*) FROM users WHERE username = 'evil'")->fetchColumn() === 0 ? 'ok' : '', 'ok', 'uploaded backup cannot add users');
+assertHas((int) $pdoUp->query("SELECT COUNT(*) FROM users WHERE username = 'alice'")->fetchColumn() === 1 ? 'ok' : '', 'ok', 'uploaded backup does not remove users');
+assertMissing((string) $pdoUp->query("SELECT value FROM settings WHERE key = 'apiToken'")->fetchColumn(), 'planted-token', 'uploaded backup cannot set the API token');
+// Put the business data back (the upload above emptied it) for the later tests.
+// The upload snapshotted the live data just before importing: that is the newest
+// plain monster-*.json (not a pre-restore one) on disk now.
+clearstatcache();
+$snaps = array_filter(glob($root . '/data/backups/monster-*.json') ?: [], static fn($f) => !str_contains($f, 'pre-restore'));
+usort($snaps, static fn($a, $b) => filemtime($b) <=> filemtime($a) ?: strcmp($b, $a));
+$latestBk = $snaps[0] ?? '';
+curl("$base/backup/restore", $cookie, 'POST', ['csrf' => $csrfBk, 'file' => basename($latestBk)]);
+$txCountBack = (int) $pdoUp->query('SELECT COUNT(*) FROM transactions')->fetchColumn();
+assertHas($txCountBack > 0 ? 'ok' : '', 'ok', "business data restored from backup (transactions=$txCountBack)");
+
 // 12d-2) REGRESSION: admin can delete a backup.
 // Create a backup, take the NEWEST one from the list (first = newest mtime),
 // delete it, confirm it's gone. (The daily snapshot is oldest, so avoid end().)
@@ -579,7 +632,56 @@ assertHas($repA, 'alice sale', 'member alice transaction visible on report');
 // 14) Member alice is blocked from /users (admin-only).
 $rBlock = curl("$base/users", $jarA);
 assertHas($rBlock, 'Forbidden', 'member blocked from /users');
+
+// 14a) SECURITY: a member must not be able to wipe all transactions.
+$setA = curl("$base/settings", $jarA);
+assertMissing($setA, 'Delete all transactions', 'member does not see the reset button');
+preg_match('/name="csrf" value="([^"]+)"/', $setA, $mSA);
+$pdoChk = new \PDO('sqlite:' . $root . '/data/db.sqlite');
+$cntBefore = (int) $pdoChk->query('SELECT COUNT(*) FROM transactions')->fetchColumn();
+curl("$base/settings/reset", $jarA, 'POST', ['csrf' => $mSA[1] ?? '']);
+$cntAfter = (int) $pdoChk->query('SELECT COUNT(*) FROM transactions')->fetchColumn();
+assertHas($cntBefore > 0 && $cntAfter === $cntBefore ? 'ok' : '', 'ok', "member reset is refused (before=$cntBefore after=$cntAfter)");
+
+// 14b) SECURITY: CSV export neutralizes formula injection in free-text fields.
+curl("$base/transactions/save", $jarA, 'POST', [
+    'csrf' => $csrfA, 'id' => '', 'type' => 'sale', 'amount' => '1.00',
+    'date' => '2026-08-16', 'category' => '@SUM(A1)', 'note' => '=HYPERLINK("http://x","y")',
+]);
+$csvInj = curl("$base/report/export", $jarA);
+assertHas($csvInj, "'=HYPERLINK", 'CSV prefixes = formulas with a quote');
+assertHas($csvInj, "'@SUM(A1)", 'CSV prefixes @ formulas with a quote');
 @unlink($jarA);
+
+// 14c) SECURITY: a password reset by an admin ends that user's live sessions.
+$jarBob = tempnam(sys_get_temp_dir(), 'monster_bob2_');
+assertHas(curl("$base/login", $jarBob, 'POST', ['user' => 'bob', 'pass' => 'bobNEWpass9']), 'Dashboard', 'bob logs in before reset');
+$uPage = curl("$base/users", $cookie);
+preg_match('/name="csrf" value="([^"]+)"/', $uPage, $mUP);
+$csrfUP = $mUP[1] ?? '';
+curl("$base/users/reset", $cookie, 'POST', ['csrf' => $csrfUP, 'user' => 'bob', 'pass' => 'bobThirdPw1']);
+assertHas(curl("$base/dashboard", $jarBob), 'Sign in', 'bob session ended by admin password reset');
+
+// 14d) SECURITY: deleting a user ends their live session.
+assertHas(curl("$base/login", $jarBob, 'POST', ['user' => 'bob', 'pass' => 'bobThirdPw1']), 'Dashboard', 'bob logs in with newest password');
+curl("$base/users/delete", $cookie, 'POST', ['csrf' => $csrfUP, 'user' => 'bob']);
+assertHas(curl("$base/dashboard", $jarBob), 'Sign in', 'deleted user bob is signed out');
+@unlink($jarBob);
+
+// 14e) Changing your OWN password keeps this session but ends your others.
+$jarJ2 = tempnam(sys_get_temp_dir(), 'monster_john2_');
+assertHas(curl("$base/login", $jarJ2, 'POST', ['user' => 'john', 'pass' => 'supersecret']), 'Dashboard', 'john second session logs in');
+$sPage = curl("$base/settings", $cookie);
+preg_match('/name="csrf" value="([^"]+)"/', $sPage, $mSP);
+curl("$base/settings/password", $cookie, 'POST', ['csrf' => $mSP[1] ?? '', 'pass' => 'supersecret']);
+assertHas(curl("$base/dashboard", $cookie), 'Dashboard', 'own password change keeps current session');
+assertHas(curl("$base/dashboard", $jarJ2), 'Sign in', 'own password change ends other sessions');
+@unlink($jarJ2);
+
+// 14f) SECURITY: confirm prompts use data-confirm, not inline JS built from names.
+$uPage2 = curl("$base/users", $cookie);
+assertHas($uPage2, 'data-confirm="Remove user alice?"', 'users page uses data-confirm');
+assertMissing($uPage2, "return confirm('Remove user", 'users page has no inline confirm JS');
 
 // 15) REGRESSION: brute-force protection locks an account after MAX_ATTEMPTS.
 // Use a fresh jar so we don't disturb the admin session used above.
@@ -666,11 +768,7 @@ if ($invId !== '') {
 proc_terminate($proc);
 
 rmrf($root . '/data');
-foreach (glob($testData . '/*') ?: [] as $f) {
-    if (is_file($f)) { @unlink($f); }
-}
-@rmdir($testData . '/backups');
-@rmdir($testData);
+rmrf($testData);
 @unlink($cookie);
 
 // ---------------------------------------------------------------------------

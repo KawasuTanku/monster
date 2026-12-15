@@ -22,7 +22,7 @@ use function Monster\csrfToken;
     </form>
 </section>
 
-<?php if ($configured): ?>
+<?php if ($configured && $isAdmin): ?>
 <section class="card danger-zone">
     <h2>Data</h2>
     <p class="muted">Storage file: <code><?= e($GLOBALS['app']->storage->path()) ?></code></p>

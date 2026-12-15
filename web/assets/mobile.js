@@ -1,6 +1,18 @@
 (function() {
     'use strict';
-    
+
+    // Confirm prompts for destructive buttons: <button data-confirm="message">.
+    // The message is read as plain text from the attribute and never placed in
+    // JS source, so names containing quotes cannot break out (no inline onclick).
+    // Capture phase + delegation so it also covers forms cloned into the sheet.
+    document.addEventListener('click', function(e) {
+        const btn = e.target.closest('[data-confirm]');
+        if (btn && !window.confirm(btn.getAttribute('data-confirm'))) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+        }
+    }, true);
+
     // Active tab highlighting
     function highlightTab() {
         const path = window.location.pathname;

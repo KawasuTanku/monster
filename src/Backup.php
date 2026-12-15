@@ -7,8 +7,10 @@ namespace Monster;
 /**
  * Backup & restore for the Monster store.
  *
- * Backups are portable JSON snapshots of the whole store (the same shape as the
- * legacy db.json), written to a `backups/` subdirectory (gitignored) and safe to
+ * Backups are portable JSON snapshots of the business data (transactions,
+ * inventory, customers, tab payments, budget/restock settings). User accounts,
+ * password hashes and the API token are never included (see Storage::exportDump),
+ * and files are written 0600. They live in a `backups/` subdirectory (gitignored) and are safe to
  * restore onto either the SQLite store or a future storage backend — Backup never
  * touches the storage engine's internal file format.
  *
@@ -74,12 +76,25 @@ final class Backup
         return $this->writeDump('daily-' . date('Ymd') . '.json');
     }
 
-    /** Serialize the store and write it to a named backup file. */
+    /**
+     * Serialize the store and write it to a named backup file, readable only by
+     * the app user (0600). The file is created empty and chmod'ed BEFORE any data
+     * is written, then renamed into place, so the content is never briefly
+     * world-readable and a reader never sees a half-written file. (umask() is
+     * avoided on purpose: it is process-wide and unsafe in threaded FrankenPHP.)
+     */
     private function writeDump(string $name): string
     {
         $dest = $this->dir . '/' . $name;
+        $tmp = $this->dir . '/.' . $name . '.' . bin2hex(random_bytes(4)) . '.tmp';
         $dump = json_encode($this->storage->exportDump(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
-        if ($dump === false || file_put_contents($dest, $dump, LOCK_EX) === false) {
+        $ok = $dump !== false
+            && touch($tmp)
+            && chmod($tmp, 0o600)
+            && file_put_contents($tmp, $dump, LOCK_EX) !== false
+            && rename($tmp, $dest);
+        if (!$ok) {
+            @unlink($tmp);
             throw new \RuntimeException('Unable to write backup file: ' . $dest);
         }
         return $dest;

@@ -26,6 +26,16 @@ function jsonResponse(array $data, int $status = 200): string
     return json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
 }
 
+/**
+ * Neutralize spreadsheet formula injection in a CSV cell. Text that Excel /
+ * LibreOffice / Sheets would evaluate as a formula (leading = + - @, or a
+ * leading tab / CR) is prefixed with a single quote so it shows as plain text.
+ */
+function csvCell(string $value): string
+{
+    return preg_match('/^[=+\-@\t\r]/', $value) === 1 ? "'" . $value : $value;
+}
+
 /** Color class for a signed value (positive => good, negative => bad). */
 function moneyClass(float $value): string
 {
