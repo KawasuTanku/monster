@@ -29,6 +29,11 @@ if ($uri === '/sell' && $method === 'GET') {
     $customers = $app->customers->all();
     usort($customers, static fn($a, $b): int => strcasecmp($a->name, $b->name));
     $last = (string) ($_SESSION['sellPayTo'] ?? '');
+    // From a customer's page: start with their tab chosen.
+    $tab = isset($_GET['tab']) ? $app->customers->find((string) $_GET['tab']) : null;
+    if ($tab !== null) {
+        $last = 'tab:' . $tab->id;
+    }
     return view('sell', [
         'title' => 'Sell', 'user' => $user, 'isAdmin' => $isAdmin,
         'items' => $items,

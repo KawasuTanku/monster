@@ -63,14 +63,27 @@
             method: form.method || 'POST',
             body: formData,
             headers: { 'X-Requested-With': 'XMLHttpRequest' }
-        }).then(r => r.text()).then(html => {
+        }).then(r => {
             closeSheet();
-            window.location.reload();
+            // Go where the save redirected (e.g. /transactions), not back to
+            // an ?edit= page that would open the form again.
+            if (r.redirected && r.url) window.location.href = r.url;
+            else window.location.reload();
         }).catch(err => {
             alert('Error: ' + err);
         });
     });
     
+    // Editing on a phone: the form is hidden behind the + button there, so
+    // open it straight away when the page was opened to edit something.
+    // (getAttribute, not .id: the edit forms have a field named "id", which
+    // the browser would return for form.id instead.)
+    const autoOpen = document.querySelector('[data-autoopen]');
+    const autoOpenId = autoOpen ? autoOpen.getAttribute('id') : null;
+    if (autoOpenId && window.matchMedia('(max-width: 700px)').matches) {
+        openFormInSheet(autoOpenId);
+    }
+
     document.querySelectorAll('.fab').forEach(fab => {
         fab.addEventListener('click', function() {
             const target = this.getAttribute('data-form');
@@ -78,30 +91,7 @@
         });
     });
     
-    // Page transitions
-    const container = document.querySelector('.container');
-    const loader = document.getElementById('page-loader');
-    
-    function navigateTo(url) {
-        if (!container) { window.location.href = url; return; }
-        container.classList.add('fading');
-        loader.classList.add('loading');
-        setTimeout(() => {
-            window.location.href = url;
-        }, 200);
-    }
-    
-    document.querySelectorAll('.tabbar a').forEach(a => {
-        a.addEventListener('click', function(e) {
-            e.preventDefault();
-            const url = this.getAttribute('href');
-            navigateTo(url);
-        });
-    });
-    
-    window.addEventListener('popstate', function() {
-        window.location.reload();
-    });
+    // Tab bar links load straight away (they used to wait 0.2s for a fade).
     
     // Pull-to-refresh
     let startY = 0;

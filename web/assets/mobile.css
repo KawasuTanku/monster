@@ -180,3 +180,8 @@
     .tabbar { display: none; }
     .fab { display: none; }
 }
+
+/* Two-up cards stack on phones */
+@media (max-width: 700px) {
+    .grid-2 { grid-template-columns: 1fr; }
+}

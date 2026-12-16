@@ -21,7 +21,7 @@ use function Monster\accountSelect;
 ?>
 <h1>Transactions</h1>
 
-<form method="post" action="/transactions/save" class="card form inline-form" id="txn-form" data-stock-category="<?= e($stockCategory) ?>">
+<form method="post" action="/transactions/save" class="card form inline-form" id="txn-form"<?= $edit ? ' data-autoopen' : '' ?> data-stock-category="<?= e($stockCategory) ?>">
     <input type="hidden" name="csrf" value="<?= csrfToken() ?>">
     <input type="hidden" name="id" value="<?= $edit ? e($edit->id) : '' ?>">
     <div class="row">

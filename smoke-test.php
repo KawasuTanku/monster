@@ -324,6 +324,7 @@ $settingsLinks = curl("$base/settings", $cookie);
 assertHas($settingsLinks, 'href="/users"', 'Settings links to Users for an admin');
 assertHas($settingsLinks, 'href="/backup"', 'Settings links to Backups for an admin');
 assertHas($settingsLinks, 'action="/logout"', 'Settings has Log out (for phones)');
+assertMissing($settingsLinks, 'onsubmit=', 'confirm prompts use one style (data-confirm)');
 
 // 12c) REGRESSION: clicking an edit link must open the edit form, not a login page.
 // Grab a transaction id from the transactions page, then hit its edit URL.
@@ -333,6 +334,8 @@ $editId = $mt[1] ?? '';
 assertHas($editId !== '' ? 'ok' : '', 'ok', 'transactions page has edit links');
 $editPage = curl("$base/transactions?edit=" . urlencode($editId), $cookie);
 assertHas($editPage, 'Save changes', 'edit link opens the edit form (not login)');
+assertHas($editPage, 'id="txn-form" data-autoopen', 'on a phone the edit form opens by itself');
+assertMissing(curl("$base/transactions", $cookie), 'data-autoopen', 'the add form stays behind + on a phone');
 assertMissing($editPage, 'Sign in', 'edit page is not a login redirect');
 
 // 12c-2) REGRESSION: saving an edit must change the amount but PRESERVE createdAt.
@@ -690,6 +693,18 @@ curl("$base/tabs/" . $custId . "/payment", $cookie, 'POST', [
 $tabDetail3 = curl("$base/tabs/" . $custId, $cookie);
 assertHas($tabDetail3, '$42.00', 'balance = $42.00 after $30 payment (72 - 30)');
 assertHas($tabDetail3, '$30.00', 'payment shows in payment history');
+assertHas($tabDetail3, 'class="table statement"', 'the customer page shows one statement');
+assertHas($tabDetail3, 'href="/sell?tab=' . $custId . '"', 'the customer page sells through Sell');
+assertHas($tabDetail3, 'data-fill="42.00">Paid in full', 'Paid in full fills the balance (42.00)');
+assertMissing($tabDetail3, 'class="card inline-form" id="payment-form-section"', 'the payment form is not hidden on phones');
+assertHas(curl("$base/sell?tab=$custId", $cookie), 'value="tab:' . $custId . '" selected', 'Sell opened from a tab starts on that tab');
+// A mistaken payment can be deleted; the balance goes back up.
+curl("$base/tabs/" . $custId . "/payment", $cookie, 'POST', ['csrf' => $csrfTP, 'date' => '2026-08-22', 'amount' => '5.00', 'note' => 'oops']);
+preg_match('#payment/delete" class="inline">\s*<input type="hidden" name="csrf" value="[^"]+">\s*<input type="hidden" name="id" value="([^"]+)">#', curl("$base/tabs/" . $custId, $cookie), $mPay);
+curl("$base/tabs/" . $custId . "/payment/delete", $cookie, 'POST', ['csrf' => $csrfTP, 'id' => $mPay[1] ?? '']);
+$tabDetail4 = curl("$base/tabs/" . $custId, $cookie);
+assertMissing($tabDetail4, 'oops', 'a payment can be deleted');
+assertHas($tabDetail4, 'data-fill="42.00"', 'the balance is back to 42.00 after deleting it');
 
 // 17) CASH: money accounts, balances, transfers, owner money, counts, cash flow.
 require_once $root . '/vendor/autoload.php';

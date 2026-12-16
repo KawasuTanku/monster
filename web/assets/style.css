@@ -289,3 +289,9 @@ tr.hidden-discontinued td { opacity: 0.6; }
     .sell-checkout .row { flex-direction: column; gap: 0.5rem; }
     .sell-checkout label { flex: 0 0 auto; }
 }
+
+/* Customer page */
+.amount-fill { display: flex; gap: 0.4rem; align-items: stretch; }
+.amount-fill input { flex: 1 1 auto; min-width: 0; }
+.amount-fill .small-btn { white-space: nowrap; }
+.delete-customer { display: block; margin-top: 1.5rem; }

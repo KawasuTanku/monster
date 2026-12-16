@@ -71,9 +71,22 @@ if (preg_match('#^/tabs/([a-zA-Z0-9_-]+)$#', $uri, $m) && $method === 'GET') {
         'payments' => $payments,
         'balance' => $customer->balance($app->tabs, $app->txns),
         'items' => $app->inv->all(),
-        'accounts' => $app->accounts->active(), 'accountMap' => $app->accounts->map(),
-        'categoryList' => $app->categories->all(),
+        'accounts' => array_values(array_filter($app->accounts->active(), static fn($a): bool => !$a->isOwed())),
+        'accountMap' => $app->accounts->map(),
     ]);
+}
+
+// Delete a tab payment entered by mistake: the balance goes back up and the
+// money leaves the account it was paid into.
+if (preg_match('#^/tabs/([a-zA-Z0-9_-]+)/payment/delete$#', $uri, $m) && $method === 'POST') {
+    if (csrfValid($_POST['csrf'] ?? null)) {
+        $p = $app->tabs->find((string) ($_POST['id'] ?? ''));
+        if ($p !== null && $p->customerId === $m[1]) {
+            $app->tabs->delete($p->id);
+            setFlash('Payment of $' . money($p->amount) . ' deleted.');
+        }
+    }
+    header('Location: /tabs/' . $m[1]); return;
 }
 
 if (preg_match('#^/tabs/([a-zA-Z0-9_-]+)/charge$#', $uri, $m) && $method === 'POST') {

@@ -136,9 +136,9 @@ use function Monster\csrfToken;
 <section class="card danger-zone">
     <h2>Data</h2>
     <p class="muted">Storage file: <code><?= e($GLOBALS['app']->storage->path()) ?></code></p>
-    <form method="post" action="/settings/reset" class="form" onsubmit="return confirm('Delete ALL transactions? This cannot be undone.');">
+    <form method="post" action="/settings/reset" class="form">
         <input type="hidden" name="csrf" value="<?= csrfToken() ?>">
-        <button type="submit" class="danger">Delete all transactions</button>
+        <button type="submit" class="danger" data-confirm="Delete ALL transactions? This cannot be undone.">Delete all transactions</button>
     </form>
 </section>
 <?php endif; ?>

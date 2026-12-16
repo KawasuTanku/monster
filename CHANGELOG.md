@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   month, money on hand, who owes you, what to reorder, recent activity.
 - Transactions gets the Report's date presets and type / category / date
   filters; the Report links to its entries there instead of repeating them.
+- Customer page: one statement (charges and payments, newest first, with
+  what they owe after each), **Paid in full**, **Sell on this tab** (opens
+  Sell with their tab chosen) and deleting a payment entered by mistake.
 - **Report overhaul**: date presets; summary cards compared with the previous
   period; product margin (item-linked sales vs each can's average cost) in
   place of ROI; month-by-month revenue / expenses / profit chart with hover,
@@ -74,6 +77,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Changes against the previous period are shown in dollars when a percentage
   would mislead (from a tiny or negative amount).
 - Links use a readable blue on the dark background.
+- The customer page's "Add charge" form gives way to Sell (`/sell?tab=…`);
+  the old charge route still works.
+- Phone tab bar links open straight away (they waited 0.2 s for a fade).
+- All delete prompts use the same confirm (`data-confirm`).
 - Code: `web/index.php` is split into route files under `src/web/routes/`;
   the restock settings and reorder rules live in one `Restock` service and
   every stock change from a linked entry goes through `Stock`.
@@ -106,6 +113,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CSRF check on logout; CSRF token rotated on login.
 
 ### Fixed
+- On phones, **edit** on a transaction or inventory item showed no form (it
+  was hidden behind +); it now opens by itself, and saving returns to the
+  list instead of reopening it.
+- On phones, a tab payment could not be recorded (+ opened only the charge
+  form); the payment form now shows on the page.
+- A tab payment entered by mistake could not be fixed; it can be deleted.
 - Editing a linked transaction ignored changes to its item and quantity, so
   stock drifted from sales. Edits now move stock to match.
 - The low-stock count ignored sales velocity while the reorder list used it;

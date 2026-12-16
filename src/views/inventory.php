@@ -46,7 +46,7 @@ $reorderCost = array_sum(array_column($reorder, 'cost'));
 </nav>
 
 <?php if (!$onlyReorder || $edit): ?>
-<form method="post" action="/inventory/save" class="card form inline-form" id="inv-form">
+<form method="post" action="/inventory/save" class="card form inline-form" id="inv-form"<?= $edit ? ' data-autoopen' : '' ?>>
     <input type="hidden" name="csrf" value="<?= csrfToken() ?>">
     <input type="hidden" name="id" value="<?= $edit ? e($edit->id) : '' ?>">
     <h2><?= $edit ? 'Edit item' : 'Add item' ?></h2>
