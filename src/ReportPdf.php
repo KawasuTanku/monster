@@ -6,29 +6,27 @@ namespace Monster;
 /**
  * Render the P&L report as a dependency-free PDF.
  *
- * Mirrors the on-screen report.php layout: summary stat cards, a monthly
- * cumulative-net bar chart, a budget-vs-actual table, and the filtered
- * transaction list. Built on the tiny Pdf writer so no third-party library is
+ * Mirrors the on-screen report.php layout: summary stat cards for the
+ * filtered period, a monthly cumulative-net bar chart, best sellers, expenses
+ * by category, and the filtered transaction list. Built on the tiny Pdf writer so no third-party library is
  * required.
  */
 final class ReportPdf
 {
     /**
-     * @param array{revenue: float, expenses: float, net: float, by_category: array<string,float>} $summary
+     * @param array{revenue: float, expenses: float, net: float, marginPct: ?float} $summary Report::totals()
      * @param list<array{period: string, label: string, revenue: float, cost: float, net: float, roiPct: float, cumNet: float, count: int}> $roiSeries
-     * @param array{revenue: float, cost: float, net: float, roiPct: float} $roiOverall
+     * @param list<array{label: string, units: float, revenue: float, profit: float, marginPct: ?float}> $products Report::products()
+     * @param list<array{category: string, amount: float, sharePct: float}> $expenseCats Report::expensesByCategory()
      * @param list<\Monster\Transaction> $txns
-     * @param array<string,float> $budgets
-     * @param array<string,float> $actualByCategory
      * @param array{type?: string, category?: string, from?: string, to?: string} $filters
      */
     public static function build(
         array $summary,
         array $roiSeries,
-        array $roiOverall,
+        array $products,
+        array $expenseCats,
         array $txns,
-        array $budgets,
-        array $actualByCategory,
         array $filters,
         string $owner
     ): string {
@@ -64,7 +62,7 @@ final class ReportPdf
             ['Revenue', '$' . number_format($summary['revenue'], 2)],
             ['Expenses', '$' . number_format($summary['expenses'], 2)],
             ['Net Profit', '$' . number_format($summary['net'], 2)],
-            ['ROI', number_format($roiOverall['roiPct'], 2) . '%'],
+            ['Product margin', $summary['marginPct'] !== null ? number_format($summary['marginPct'], 1) . '%' : '-'],
         ];
         $colW = $w / 4;
         $cardTop = $pdf->getY();
@@ -89,27 +87,41 @@ final class ReportPdf
             $pdf->down(8);
         }
 
-        // ---- Budget vs actual ----
-        $catKeys = array_unique(array_merge(array_keys($budgets), array_keys($actualByCategory)));
-        sort($catKeys);
-        if ($catKeys !== []) {
-            $pdf->line('Budget vs Actual', $m, 13.0, true, 6.0);
+        // ---- Best sellers ----
+        if ($products !== []) {
+            $pdf->line('Best Sellers', $m, 13.0, true, 6.0);
             $pdf->row([
-                ['Category', $w * 0.34, 'L'],
-                ['Budget', $w * 0.22, 'R'],
-                ['Actual', $w * 0.22, 'R'],
-                ['Variance', $w * 0.22, 'R'],
+                ['Product', $w * 0.40, 'L'],
+                ['Units', $w * 0.12, 'R'],
+                ['Revenue', $w * 0.16, 'R'],
+                ['Profit', $w * 0.16, 'R'],
+                ['Margin', $w * 0.16, 'R'],
             ], 16.0, true);
-            foreach ($catKeys as $c) {
-                $budget = (float) ($budgets[$c] ?? 0);
-                $actual = (float) ($actualByCategory[$c] ?? 0);
-                $var = round($budget - $actual, 2);
-                $varStr = $var >= 0 ? '$' . number_format($var, 2) . ' under' : '-$' . number_format(abs($var), 2) . ' over';
+            foreach ($products as $p) {
                 $pdf->row([
-                    [$c, $w * 0.34, 'L'],
-                    ['$' . number_format($budget, 2), $w * 0.22, 'R'],
-                    ['$' . number_format($actual, 2), $w * 0.22, 'R'],
-                    [$varStr, $w * 0.22, 'R'],
+                    [mb_strlen($p['label']) > 40 ? mb_substr($p['label'], 0, 39) . '…' : $p['label'], $w * 0.40, 'L'],
+                    [rtrim(rtrim(number_format($p['units'], 2, '.', ''), '0'), '.'), $w * 0.12, 'R'],
+                    ['$' . number_format($p['revenue'], 2), $w * 0.16, 'R'],
+                    [($p['profit'] < 0 ? '-$' : '$') . number_format(abs($p['profit']), 2), $w * 0.16, 'R'],
+                    [$p['marginPct'] !== null ? number_format($p['marginPct'], 1) . '%' : '-', $w * 0.16, 'R'],
+                ]);
+            }
+            $pdf->down(8);
+        }
+
+        // ---- Expenses by category ----
+        if ($expenseCats !== []) {
+            $pdf->line('Expenses by Category', $m, 13.0, true, 6.0);
+            $pdf->row([
+                ['Category', $w * 0.52, 'L'],
+                ['Amount', $w * 0.24, 'R'],
+                ['Share', $w * 0.24, 'R'],
+            ], 16.0, true);
+            foreach ($expenseCats as $c) {
+                $pdf->row([
+                    [$c['category'], $w * 0.52, 'L'],
+                    ['$' . number_format($c['amount'], 2), $w * 0.24, 'R'],
+                    [number_format($c['sharePct'], 1) . '%', $w * 0.24, 'R'],
                 ]);
             }
             $pdf->down(8);

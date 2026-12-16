@@ -7,6 +7,7 @@ declare(strict_types=1);
 /** @var list<\Monster\InventoryItem> $items */
 /** @var list<\Monster\Account> $accounts active accounts */
 /** @var array<string, \Monster\Account> $accountMap every account by id */
+/** @var list<string> $categoryList */
 use function Monster\e;
 use function Monster\money;
 use function Monster\moneyClass;
@@ -102,9 +103,7 @@ use function Monster\accountSelect;
 </div>
 
 <datalist id="tab-cats">
-    <option value="Retail">
-    <option value="Wholesale">
-    <option value="Event">
+    <?php foreach ($categoryList as $c): ?><option value="<?= e($c) ?>"><?php endforeach; ?>
 </datalist>
 
 <script>

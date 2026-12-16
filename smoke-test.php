@@ -108,6 +108,8 @@ function curl(string $url, string $cookie, string $method = 'GET', ?array $post 
     return (string) $out;
 }
 
+function csrfOf(string $html): string { preg_match('/name="csrf" value="([^"]+)"/', $html, $m); return $m[1] ?? ''; }
+
 function assertHas(string $haystack, string $needle, string $label): void
 {
     if (str_contains($haystack, $needle)) {
@@ -213,19 +215,38 @@ assertHas(str_contains($pdfAll, 'Monster P&L Report') ? 'ok' : '', 'ok', 'PDF ex
 $pdfExp = curl("$base/report/export-pdf?type=expense", $cookie);
 assertHas(substr($pdfExp, 0, 5) === '%PDF-' ? 'ok' : '', 'ok', 'filtered PDF export is valid PDF');
 
-// 6c) PHASE B: ROI chart + metrics appear on the report page.
-// Known data: sale 250.00 (08-10) - expense 90.50 (08-12) = net 159.50, ROI = 159.50/90.50 = 176.24%.
+// 6c) Report charts and figures. Known data: sale 250.00 (08-10), expense 90.50 (08-12).
 $repRoi = curl("$base/report", $cookie);
-assertHas($repRoi, 'Cumulative Net Profit', 'report shows ROI chart section');
-assertHas($repRoi, 'class="roi-chart"', 'report renders inline SVG roi-chart');
-assertHas($repRoi, 'Monthly breakdown', 'report shows monthly ROI breakdown');
-assertHas($repRoi, '176.24%', 'overall ROI computed = 159.50 / 90.50 = 176.24%');
-assertHas($repRoi, '$159.50', 'monthly cum net ends at 159.50');
-assertHas($repRoi, 'Aug 2026', 'monthly breakdown labels period (Aug 2026)');
+assertHas($repRoi, 'Month by month', 'report shows the monthly chart section');
+assertHas($repRoi, 'class="chart"', 'report renders the monthly bar chart');
+assertHas($repRoi, 'data-tip=', 'monthly chart has hover/tap tooltips');
+assertHas($repRoi, 'class="roi-chart"', 'report keeps the running-profit chart');
+assertHas($repRoi, 'Monthly breakdown', 'report shows the monthly table');
+assertHas($repRoi, '$159.50', 'monthly running profit ends at 159.50');
+assertHas($repRoi, 'Aug 2026', 'monthly breakdown labels the period (Aug 2026)');
+assertHas($repRoi, '63.8%', 'net margin = 159.50 / 250.00 = 63.8%');
+assertHas($repRoi, 'Where the money goes', 'report shows expenses by category');
+assertMissing($repRoi, 'Budget', 'budgets are gone from the report');
+assertHas($repRoi, 'class="presets"', 'report offers date presets');
 
-// 6d) PHASE B: ROI respects the report filters (type=expense => revenue 0, ROI -100%).
+// 6d) The summary cards follow the filters (they used to show all-time totals).
 $repRoiExp = curl("$base/report?type=expense", $cookie);
-assertHas($repRoiExp, '-100.00%', 'expense-only filter yields -100.00% ROI (no revenue, full cost lost)');
+assertHas(preg_match('#Revenue</div>\s*<div class="value[^"]*">\$0\.00<#', $repRoiExp) ? 'ok' : '', 'ok', 'expense-only filter: revenue card is $0.00');
+assertHas($repRoiExp, '−$90.50', 'expense-only filter: net profit card is −$90.50');
+
+// 6e) A date range is compared with the period before it.
+$repCmp = curl("$base/report?from=2026-08-11&to=2026-08-13", $cookie);
+assertHas($repCmp, 'Compared with Aug 8', 'range Aug 11-13 is compared with Aug 8-10');
+assertHas($repCmp, 'was $250.00', 'previous period revenue (the Aug 10 sale) is shown');
+require_once $root . '/vendor/autoload.php';
+$pp = static fn(string $f, string $t, string $today): string => implode('..', array_slice(\Monster\Report::previousPeriod($f, $t, $today) ?? [], 0, 2));
+assertHas($pp('2026-12-01', '2026-12-31', '2026-12-16'), '2026-11-01..2026-11-16', 'this month so far compares with the same days last month');
+assertHas($pp('2026-03-01', '2026-03-31', '2026-04-02'), '2026-02-01..2026-02-28', 'a finished month compares with the whole month before');
+assertHas($pp('2026-01-01', '2026-12-31', '2026-06-30'), '2025-01-01..2025-06-30', 'this year so far compares with the same part of last year');
+assertHas($pp('2026-08-11', '2026-08-13', '2026-12-16'), '2026-08-08..2026-08-10', 'a custom range compares with the same number of days before it');
+assertHas($pp('2026-09-01', '2026-09-30', '2026-12-16'), '2026-08-01..2026-08-31', 'a finished 30-day month compares with all of a 31-day month');
+assertHas($pp('2026-10-01', '2026-12-31', '2026-12-16'), '2026-07-01..2026-09-15', 'last 3 months so far compares with the same number of days before');
+assertHas(\Monster\Report::previousPeriod('', '', '2026-12-16') === null ? 'ok' : '', 'ok', 'all time has no comparison');
 
 // 7) Persistence: re-read the store directly to confirm it is on disk.
 $sqliteFile = $root . '/data/db.sqlite';
@@ -334,22 +355,12 @@ $root2 = $root;
 $newTotal = (int) (new \PDO('sqlite:' . $root2 . '/data/db.sqlite'))->query('SELECT COUNT(*) FROM transactions')->fetchColumn();
 assertHas($newTotal >= 3 ? 'ok' : '', 'ok', 'duplicate persisted to store (count=' . $newTotal . ')');
 
-// 12c-3) REGRESSION: admin can set monthly budgets and the report shows budget vs actual.
+// 12c-3) Categories: budgets are gone; an admin can add a category before using it.
 $settingsPage = curl("$base/settings", $cookie);
-assertHas($settingsPage, 'Monthly budgets', 'admin sees budgets editor');
-preg_match('/name="csrf" value="([^"]+)"/', $settingsPage, $mBud);
-$csrfBud = $mBud[1] ?? '';
-// Save a budget for the "Wholesale" category (one of the seeded categories).
-curl("$base/settings/budgets", $cookie, 'POST', [
-    'csrf' => $csrfBud,
-    'cat' => ['Wholesale', ''],
-    'amt' => ['100.00', ''],
-]);
-$budRep = curl("$base/report", $cookie);
-assertHas($budRep, 'Budget vs actual', 'report shows budget vs actual section');
-assertHas($budRep, 'Wholesale', 'report budget section lists the budgeted category');
-assertHas($budRep, '$100.00', 'report shows the saved Wholesale budget of 100.00');
-assertHas(preg_match('/under|over/', $budRep) ? 'ok' : '', 'ok', 'report budget variance column renders (under/over)');
+assertMissing($settingsPage, 'Monthly budgets', 'budgets editor is gone from settings');
+assertHas($settingsPage, 'id="categories"', 'admin sees category management');
+curl("$base/settings/categories/add", $cookie, 'POST', ['csrf' => csrfOf($settingsPage), 'name' => '  Ice   and  Water ']);
+assertHas(curl("$base/transactions", $cookie), '<option value="Ice and Water">', 'a new category (whitespace tidied) is offered on the transaction form');
 
 // 12d) REGRESSION: admin can back up, download, and restore.
 $backupPage = curl("$base/backup", $cookie);
@@ -392,7 +403,7 @@ assertMissing($bkJson, '"users"', 'backup contains no users list');
 assertMissing($bkJson, 'apiToken', 'backup contains no API token');
 assertMissing($bkJson, 'throttle', 'backup contains no login throttle state');
 assertHas($bkJson, '"format": "monster-backup"', 'backup carries a format marker');
-assertHas($bkJson, '"budgets"', 'backup keeps business settings (budgets)');
+assertHas($bkJson, '"categories"', 'backup keeps business settings (categories)');
 assertHas($bkJson, '"transactions"', 'backup keeps transactions');
 // After the restore above, the admin must still be signed in and every account intact.
 assertHas(curl("$base/dashboard", $cookie), 'Dashboard', 'admin still signed in after restore');
@@ -667,7 +678,6 @@ function cashBal(string $id): float {
     $app = cashApp();
     return $app->cash->balance($app->accounts->find($id));
 }
-function csrfOf(string $html): string { preg_match('/name="csrf" value="([^"]+)"/', $html, $m); return $m[1] ?? ''; }
 
 $cashPage = curl("$base/cash", $cookie);
 assertHas($cashPage, '<h1>Cash</h1>', 'admin can reach /cash');
@@ -831,6 +841,37 @@ assertHas($owedLedger, 'Paid by you', 'owed history labels out-of-pocket purchas
 assertHas($owedLedger, 'Repaid you from Cash box', 'owed history labels repayments');
 assertHas(curl("$base/dashboard", $cookie), 'Business owes you', 'dashboard shows what the business owes you');
 
+// 18) CATEGORY MANAGEMENT: matching, rename, merge, remove (with a backup first).
+$setC = curl("$base/settings", $cookie);
+$csrfSet = csrfOf($setC);
+curl("$base/transactions/save", $cookie, 'POST', ['csrf' => $csrfC, 'id' => '', 'type' => 'expense', 'amount' => '7.00',
+    'date' => '2026-09-08', 'category' => 'ice and water', 'note' => 'bag of ice', 'accountId' => 'acct_cashbox']);
+$iceCat = $pdoCash->query("SELECT category FROM transactions WHERE note = 'bag of ice'")->fetchColumn();
+assertHas($iceCat === 'Ice and Water' ? 'ok' : '', 'ok', 'a category typed in another case lands in the existing one');
+$preCat = count(glob($root . '/data/backups/*pre-category*.json') ?: []);
+$ren = curl("$base/settings/categories/rename", $cookie, 'POST', ['csrf' => $csrfSet, 'name' => 'Ice and Water', 'to' => 'Ice']);
+assertHas($ren, 'Renamed &quot;Ice and Water&quot; to &quot;Ice&quot; (1 transaction updated)', 'rename updates the transaction');
+assertHas(count(glob($root . '/data/backups/*pre-category*.json') ?: []) > $preCat ? 'ok' : '', 'ok', 'a backup is taken before a rename');
+curl("$base/transactions/save", $cookie, 'POST', ['csrf' => $csrfC, 'id' => '', 'type' => 'expense', 'amount' => '3.00',
+    'date' => '2026-09-08', 'category' => 'Gas', 'note' => 'gas money', 'accountId' => 'acct_cashbox']);
+$merge = curl("$base/settings/categories/rename", $cookie, 'POST', ['csrf' => $csrfSet, 'name' => 'Gas', 'to' => 'ice']);
+assertHas($merge, 'Merged &quot;Gas&quot; into &quot;Ice&quot;', 'renaming to an existing category (any case) merges');
+$gasLeft = (int) $pdoCash->query("SELECT COUNT(*) FROM transactions WHERE category = 'Gas'")->fetchColumn();
+$iceNow = (int) $pdoCash->query("SELECT COUNT(*) FROM transactions WHERE category = 'Ice'")->fetchColumn();
+assertHas($gasLeft === 0 && $iceNow === 2 ? 'ok' : '', 'ok', 'merge moves every transaction (Gas 0, Ice 2)');
+$remBlocked = curl("$base/settings/categories/remove", $cookie, 'POST', ['csrf' => $csrfSet, 'name' => 'Ice', 'moveTo' => '']);
+assertHas($remBlocked, 'is used by transactions', 'removing a used category needs a target');
+$remMoved = curl("$base/settings/categories/remove", $cookie, 'POST', ['csrf' => $csrfSet, 'name' => 'Ice', 'moveTo' => 'Supplies']);
+assertHas($remMoved, '2 transactions moved to &quot;Supplies&quot;', 'removing a used category moves its transactions');
+curl("$base/settings/categories/add", $cookie, 'POST', ['csrf' => $csrfSet, 'name' => 'Temp']);
+curl("$base/settings/categories/remove", $cookie, 'POST', ['csrf' => $csrfSet, 'name' => 'Temp']);
+$setAfter = curl("$base/settings", $cookie);
+assertMissing($setAfter, '<strong>Temp</strong>', 'an unused category can be removed');
+assertMissing($setAfter, '<strong>Ice</strong>', 'a removed category is gone from the list');
+$repCats = curl("$base/report?from=2026-09-01&to=2026-09-30", $cookie);
+assertHas($repCats, 'Supplies', 'expenses by category reflects the moved transactions');
+assertHas($repCats, 'Compared with Aug 1 – Aug 31', 'September is compared with all of August');
+
 // 13) Member alice can log in and record a transaction.
 $jarA = tempnam(sys_get_temp_dir(), 'monster_alice_');
 $rA = curl("$base/login", $jarA, 'POST', ['user' => 'alice', 'pass' => 'alicepass1']);
@@ -858,6 +899,14 @@ curl("$base/cash/accounts/save", $jarA, 'POST', ['csrf' => csrfOf($cashA), 'id' 
 curl("$base/cash/accounts/save", $jarA, 'POST', ['csrf' => csrfOf($cashA), 'id' => 'acct_bank', 'name' => 'Renamed', 'kind' => 'bank']);
 $acctNames = $pdoCash->query('SELECT name FROM accounts')->fetchAll(\PDO::FETCH_COLUMN);
 assertHas(!in_array('Hacked', $acctNames, true) && in_array('Bank', $acctNames, true) ? 'ok' : '', 'ok', 'member cannot add or rename accounts');
+
+// 14-cat) A member cannot manage categories.
+$setMember = curl("$base/settings", $jarA);
+assertMissing($setMember, 'id="categories"', 'member does not see category management');
+curl("$base/settings/categories/add", $jarA, 'POST', ['csrf' => csrfOf($setMember), 'name' => 'MemberCat']);
+curl("$base/settings/categories/rename", $jarA, 'POST', ['csrf' => csrfOf($setMember), 'name' => 'Supplies', 'to' => 'Hijacked']);
+$catSetting = (string) $pdoCash->query("SELECT value FROM settings WHERE key = 'categories'")->fetchColumn();
+assertHas(!str_contains($catSetting, 'MemberCat') && !str_contains($catSetting, 'Hijacked') ? 'ok' : '', 'ok', 'member cannot add or rename categories');
 
 // 14a) SECURITY: a member must not be able to wipe all transactions.
 $setA = curl("$base/settings", $jarA);
@@ -984,8 +1033,8 @@ assertHas($monApi, 'months', 'API /report/monthly returns months array');
 
 // Test /api/cash.
 $cashApi = json_decode(curl_with_token("$base/api/cash", $apiToken), true);
-assertHas(is_array($cashApi) && count($cashApi['accounts'] ?? []) === 4 && abs(($cashApi['total'] ?? 0) - 760) < 0.001
-    && abs(($cashApi['owed_to_owner'] ?? 0) - 190) < 0.001 ? 'ok' : '', 'ok', 'API /api/cash returns 4 accounts, total 760 and 190 owed to owner');
+assertHas(is_array($cashApi) && count($cashApi['accounts'] ?? []) === 4 && abs(($cashApi['total'] ?? 0) - 750) < 0.001
+    && abs(($cashApi['owed_to_owner'] ?? 0) - 190) < 0.001 ? 'ok' : '', 'ok', 'API /api/cash returns 4 accounts, total 750 (760 less the $10 of category-test expenses) and 190 owed to owner');
 
 // Test /api/inventory/:id.
 $invItem = curl("$base/inventory", $cookie);

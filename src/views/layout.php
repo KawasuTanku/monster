@@ -29,6 +29,7 @@ use function Monster\csrfToken;
     <link rel="stylesheet" href="/assets/style.css">
     <link rel="stylesheet" href="/assets/mobile.css">
     <script src="/assets/mobile.js" defer></script>
+    <script src="/assets/charts.js" defer></script>
 </head>
 <body>
     <div id="sheet-backdrop" class="sheet-backdrop"></div>

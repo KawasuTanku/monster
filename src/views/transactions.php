@@ -7,6 +7,7 @@ declare(strict_types=1);
 /** @var array{items: list<\Monster\Transaction>, total: int, page: int, perPage: int, pages: int} $pager */
 /** @var list<\Monster\Account> $accounts active accounts */
 /** @var array<string, \Monster\Account> $accountMap every account by id */
+/** @var list<string> $categoryList */
 use function Monster\e;
 use function Monster\money;
 use function Monster\moneyClass;
@@ -79,12 +80,7 @@ use function Monster\accountSelect;
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
 </button>
 <datalist id="cats">
-    <option value="Wholesale">
-    <option value="Shipping">
-    <option value="Fees">
-    <option value="Event">
-    <option value="Supplies">
-    <option value="Retail">
+    <?php foreach ($categoryList as $c): ?><option value="<?= e($c) ?>"><?php endforeach; ?>
 </datalist>
 
 <script>

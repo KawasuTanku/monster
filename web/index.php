@@ -224,17 +224,19 @@ if ($uri === '/transactions') {
         'txns' => $paged['items'], 'edit' => $edit, 'items' => $items,
         'filters' => $filters, 'pager' => $paged,
         'accounts' => $app->accounts->active(), 'accountMap' => $app->accounts->map(),
+        'categoryList' => $app->categories->all(),
     ]);
 }
 
 if ($uri === '/transactions/save' && $method === 'POST') {
-    if (!csrfValid($_POST['csrf'] ?? null)) { http_response_code(403); return view('transactions', ['title' => 'Transactions', 'user' => $user, 'txns' => $app->txns->all(), 'edit' => null, 'items' => $app->inv->all()]); }
+    if (!csrfValid($_POST['csrf'] ?? null)) { setFlash('Your session expired, so nothing was saved. Please try again.'); header('Location: /transactions'); return; }
     $isEdit = ($_POST['id'] ?? '') !== '';
     $t = $isEdit ? ($app->txns->find($_POST['id']) ?? new Transaction()) : new Transaction();
     $t->id = ($_POST['id'] ?? '') ?: bin2hex(random_bytes(12));
     $t->type = in_array($_POST['type'] ?? '', [Transaction::TYPE_SALE, Transaction::TYPE_EXPENSE], true) ? $_POST['type'] : Transaction::TYPE_SALE;
     $t->amount = max(0.0, (float) ($_POST['amount'] ?? 0));
-    $t->category = trim($_POST['category'] ?? '');
+    // A new name joins the category list; "retail" lands in an existing "Retail".
+    $t->category = $app->categories->ensure((string) ($_POST['category'] ?? ''));
     $t->note = trim($_POST['note'] ?? '');
     $t->date = preg_match('/^\d{4}-\d{2}-\d{2}$/', $_POST['date'] ?? '') ? $_POST['date'] : date('Y-m-d');
     if (!$isEdit) {
@@ -329,32 +331,24 @@ if ($uri === '/transactions/duplicate' && $method === 'POST') {
 }
 
 if ($uri === '/report') {
-    $filters = [
-        'type' => $_GET['type'] ?? 'all',
-        'category' => $_GET['category'] ?? '',
-        'from' => $_GET['from'] ?? '',
-        'to' => $_GET['to'] ?? '',
-    ];
-    $txns = $app->txns->filtered($filters);
-    $budgets = $app->storage->getSetting('budgets', []);
-    // Actual expenses per category over the current filter window.
-    $actualByCategory = [];
-    foreach ($txns as $t) {
-        if ($t->type === Transaction::TYPE_EXPENSE && $t->category !== '') {
-            $actualByCategory[$t->category] = ($actualByCategory[$t->category] ?? 0.0) + $t->amount;
-        }
-    }
+    $filters = reportFilters();
+    $today = date('Y-m-d');
+    $report = new \Monster\Report($app->txns, $app->inv);
+    $prev = \Monster\Report::previousPeriod($filters['from'], $filters['to'], $today);
     return view('report', [
         'title' => 'Report', 'user' => $user, 'isAdmin' => $isAdmin,
-        'summary' => $app->txns->summary(),
-        'txns' => $txns,
-        'categories' => $app->txns->categories(),
         'filters' => $filters,
-        'roiSeries' => $app->txns->roiSeries($filters),
-        'roiOverall' => $app->txns->roiOverall($filters),
+        'presets' => \Monster\Report::presets($today),
+        'activePreset' => \Monster\Report::activePreset($filters['from'], $filters['to'], $today),
+        'totals' => $report->totals($filters),
+        'prev' => $prev,
+        'prevTotals' => $prev !== null ? $report->totals(['from' => $prev['from'], 'to' => $prev['to']] + $filters) : null,
+        'monthly' => $app->txns->roiSeries($filters),
+        'products' => $report->products($filters),
+        'expenseCats' => $report->expensesByCategory($filters),
+        'categories' => $app->categories->all(),
+        'txns' => $app->txns->filtered($filters),
         'items' => $app->inv->all(),
-        'budgets' => $budgets,
-        'actualByCategory' => $actualByCategory,
     ]);
 }
 
@@ -429,27 +423,14 @@ if ($uri === '/report/export' && $method === 'GET') {
 }
 
 if ($uri === '/report/export-pdf' && $method === 'GET') {
-    $filters = [
-        'type' => $_GET['type'] ?? 'all',
-        'category' => $_GET['category'] ?? '',
-        'from' => $_GET['from'] ?? '',
-        'to' => $_GET['to'] ?? '',
-    ];
-    $txns = $app->txns->filtered($filters);
-    $budgets = $app->storage->getSetting('budgets', []);
-    $actualByCategory = [];
-    foreach ($txns as $t) {
-        if ($t->type === Transaction::TYPE_EXPENSE && $t->category !== '') {
-            $actualByCategory[$t->category] = ($actualByCategory[$t->category] ?? 0.0) + $t->amount;
-        }
-    }
+    $filters = reportFilters();
+    $report = new \Monster\Report($app->txns, $app->inv);
     $pdf = \Monster\ReportPdf::build(
-        $app->txns->summary(),
+        $report->totals($filters),
         $app->txns->roiSeries($filters),
-        $app->txns->roiOverall($filters),
-        $txns,
-        $budgets,
-        $actualByCategory,
+        $report->products($filters),
+        $report->expensesByCategory($filters),
+        $app->txns->filtered($filters),
         $filters,
         $user
     );
@@ -465,8 +446,7 @@ if ($uri === '/settings') {
     return view('settings', [
         'title' => 'Settings', 'user' => $user, 'isAdmin' => $isAdmin,
         'configured' => $app->auth->isConfigured(),
-        'budgets' => $app->storage->getSetting('budgets', []),
-        'categories' => $app->txns->categories(),
+        'categoryUsage' => $isAdmin ? $app->categories->usage() : [],
         'restockDefaults' => [
             'safetyDays' => (int) ($app->storage->getSetting('safetyDays') ?? 7),
             'coverageDays' => (int) ($app->storage->getSetting('coverageDays') ?? 30),
@@ -494,24 +474,50 @@ if ($uri === '/settings/reset' && $method === 'POST') {
     header('Location: /settings'); return;
 }
 
-if ($uri === '/settings/budgets' && $method === 'POST') {
+// ---- Categories (admin): add, rename / merge, remove ----
+if (str_starts_with($uri, '/settings/categories/') && $method === 'POST') {
     if (!$isAdmin) { http_response_code(403); header('Location: /settings'); return; }
     if (csrfValid($_POST['csrf'] ?? null)) {
-        // Build a map of category => monthly budget from the submitted rows.
-        $map = [];
-        $cats = $_POST['cat'] ?? [];
-        $amts = $_POST['amt'] ?? [];
-        foreach ($cats as $i => $c) {
-            $c = trim($c);
-            $a = (float) ($amts[$i] ?? 0);
-            if ($c !== '' && $a > 0) {
-                $map[$c] = round($a, 2);
+        $name = (string) ($_POST['name'] ?? '');
+        try {
+            if ($uri === '/settings/categories/add') {
+                $clean = \Monster\Categories::clean($name);
+                if ($clean === '') {
+                    setFlash('Enter a category name.');
+                } elseif (($existing = $app->categories->match($clean)) !== null && in_array($existing, $app->categories->saved(), true)) {
+                    setFlash('"' . $existing . '" is already a category.');
+                } else {
+                    setFlash('Added "' . $app->categories->ensure($clean) . '".');
+                }
+            } elseif ($uri === '/settings/categories/rename') {
+                $to = \Monster\Categories::clean((string) ($_POST['to'] ?? ''));
+                if ($to === '' || $to === $name) {
+                    setFlash('Enter a new name.');
+                } else {
+                    // These change many transactions at once: snapshot first so it can be undone.
+                    $app->backup->create('pre-category');
+                    $merge = $app->categories->match($to);
+                    $merging = $merge !== null && strcasecmp($merge, $name) !== 0;
+                    $n = $app->categories->rename($name, $to);
+                    setFlash(($merging ? 'Merged "' . $name . '" into "' . $merge . '"' : 'Renamed "' . $name . '" to "' . $to . '"')
+                        . ' (' . $n . ' transaction' . ($n === 1 ? '' : 's') . ' updated). A backup was taken first.');
+                }
+            } elseif ($uri === '/settings/categories/remove') {
+                $moveTo = (string) ($_POST['moveTo'] ?? '');
+                $used = ($app->categories->usage()[$name]['count'] ?? 0) > 0;
+                if ($used && \Monster\Categories::clean($moveTo) !== '') {
+                    $app->backup->create('pre-category');
+                }
+                $n = $app->categories->remove($name, $moveTo);
+                setFlash($n > 0
+                    ? 'Removed "' . $name . '"; ' . $n . ' transaction' . ($n === 1 ? '' : 's') . ' moved to "' . $app->categories->match($moveTo) . '". A backup was taken first.'
+                    : 'Removed "' . $name . '".');
             }
+        } catch (\InvalidArgumentException | \RuntimeException $e) {
+            setFlash($e->getMessage());
         }
-        $app->storage->setSetting('budgets', $map);
-        setFlash('Budgets saved.');
     }
-    header('Location: /settings'); return;
+    header('Location: /settings#categories'); return;
 }
 
 if ($uri === '/settings/restock-defaults' && $method === 'POST') {
@@ -737,6 +743,7 @@ if (preg_match('#^/tabs/([a-zA-Z0-9_-]+)$#', $uri, $m) && $method === 'GET') {
         'balance' => $customer->balance($app->tabs, $app->txns),
         'items' => $app->inv->all(),
         'accounts' => $app->accounts->active(), 'accountMap' => $app->accounts->map(),
+        'categoryList' => $app->categories->all(),
     ]);
 }
 
@@ -751,7 +758,7 @@ if (preg_match('#^/tabs/([a-zA-Z0-9_-]+)/charge$#', $uri, $m) && $method === 'PO
             $t->id = bin2hex(random_bytes(12));
             $t->type = Transaction::TYPE_SALE;
             $t->amount = $amount;
-            $t->category = trim($_POST['category'] ?? 'Retail');
+            $t->category = $app->categories->ensure((string) ($_POST['category'] ?? 'Retail'));
             $t->note = trim($_POST['note'] ?? '');
             $t->date = preg_match('/^\d{4}-\d{2}-\d{2}$/', $_POST['date'] ?? '') ? $_POST['date'] : date('Y-m-d');
             $t->createdAt = time();
@@ -1058,7 +1065,7 @@ if ($uri === '/inventory/restock' && $method === 'POST') {
             $t->id = bin2hex(random_bytes(12));
             $t->type = Transaction::TYPE_EXPENSE;
             $t->amount = $cost;
-            $t->category = 'Wholesale';
+            $t->category = $app->categories->ensure('Wholesale');
             $t->note = 'Restock ' . $qty . ' × ' . itemLabel($item);
             $t->date = date('Y-m-d');
             $t->createdAt = time();
@@ -1081,6 +1088,23 @@ if ($uri === '/inventory/delete' && $method === 'POST') {
 
 http_response_code(404);
 return view('login', ['title' => 'Not found', 'user' => $user]);
+}
+
+/**
+ * Report filters from the query string. Dates must be YYYY-MM-DD; anything
+ * else is dropped rather than compared as a string.
+ * @return array{type: string, category: string, from: string, to: string}
+ */
+function reportFilters(): array
+{
+    $date = static fn(string $k): string => preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) ($_GET[$k] ?? '')) ? (string) $_GET[$k] : '';
+    $type = (string) ($_GET['type'] ?? 'all');
+    return [
+        'type' => in_array($type, ['sale', 'expense'], true) ? $type : 'all',
+        'category' => (string) ($_GET['category'] ?? ''),
+        'from' => $date('from'),
+        'to' => $date('to'),
+    ];
 }
 
 /**

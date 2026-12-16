@@ -191,6 +191,18 @@ final class TransactionRepository
         ];
     }
 
+    /**
+     * Change the category of every transaction labelled $from to $to, in one
+     * statement. Returns the number of transactions changed.
+     */
+    public function renameCategory(string $from, string $to): int
+    {
+        $stmt = $this->storage->pdo()->prepare('UPDATE transactions SET category = ? WHERE category = ?');
+        $stmt->execute([$to, $from]);
+        $this->allCache = null;
+        return $stmt->rowCount();
+    }
+
     /** Distinct, sorted category names across all transactions. @return list<string> */
     public function categories(): array
     {

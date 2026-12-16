@@ -3,8 +3,7 @@ declare(strict_types=1);
 /** @var string $user */
 /** @var bool $configured */
 /** @var bool $isAdmin */
-/** @var array<string,float> $budgets */
-/** @var list<string> $categories */
+/** @var array<string, array{count: int, sales: float, expenses: float}> $categoryUsage */
 use function Monster\e;
 use function Monster\money;
 use function Monster\csrfToken;
@@ -34,22 +33,54 @@ use function Monster\csrfToken;
 <?php endif; ?>
 
 <?php if ($isAdmin): ?>
-<section class="card">
-    <h2>Monthly budgets</h2>
-    <p class="muted">Set a monthly spend budget per category. The report compares actual expenses against these. Leave an amount blank to drop that row.</p>
-    <form method="post" action="/settings/budgets" class="form">
-        <input type="hidden" name="csrf" value="<?= csrfToken() ?>">
-        <?php foreach (($categories ?? []) as $c): ?>
-            <div class="row budget-row">
-                <input type="text" name="cat[]" value="<?= e($c) ?>" aria-label="Category" readonly>
-                <input type="number" step="0.01" min="0" name="amt[]" value="<?= e(isset($budgets[$c]) ? money($budgets[$c]) : '') ?>" placeholder="0.00" aria-label="Budget for <?= e($c) ?>">
-            </div>
+<section class="card" id="categories">
+    <h2>Categories</h2>
+    <p class="muted">The categories offered when you record a sale or expense. Renaming one updates every transaction that uses it; renaming to an existing name merges the two. A backup is taken before any change that touches transactions.</p>
+    <table class="table categories">
+        <thead><tr><th>Category</th><th class="num">Used by</th><th class="num">Sales</th><th class="num">Expenses</th><th>Rename / merge</th><th>Remove</th></tr></thead>
+        <tbody>
+        <?php foreach ($categoryUsage as $name => $u): ?>
+            <tr>
+                <td data-label="Category"><strong><?= e($name) ?></strong></td>
+                <td class="num" data-label="Used by"><?= $u['count'] ?></td>
+                <td class="num" data-label="Sales"><?= $u['sales'] > 0 ? '$' . money($u['sales']) : '—' ?></td>
+                <td class="num" data-label="Expenses"><?= $u['expenses'] > 0 ? '$' . money($u['expenses']) : '—' ?></td>
+                <td data-label="Rename / merge">
+                    <form method="post" action="/settings/categories/rename" class="inline cat-form">
+                        <input type="hidden" name="csrf" value="<?= csrfToken() ?>">
+                        <input type="hidden" name="name" value="<?= e($name) ?>">
+                        <input type="text" name="to" list="all-cats" placeholder="New name" aria-label="New name for <?= e($name) ?>" required maxlength="<?= \Monster\Categories::MAX_LENGTH ?>">
+                        <button type="submit" class="small-btn">Rename</button>
+                    </form>
+                </td>
+                <td data-label="Remove">
+                    <form method="post" action="/settings/categories/remove" class="inline cat-form">
+                        <input type="hidden" name="csrf" value="<?= csrfToken() ?>">
+                        <input type="hidden" name="name" value="<?= e($name) ?>">
+                        <?php if ($u['count'] > 0): ?>
+                            <select name="moveTo" required aria-label="Move <?= e($name) ?> transactions to">
+                                <option value="">Move its <?= $u['count'] ?> to…</option>
+                                <?php foreach (array_keys($categoryUsage) as $other): ?>
+                                    <?php if ($other !== $name): ?><option value="<?= e($other) ?>"><?= e($other) ?></option><?php endif; ?>
+                                <?php endforeach; ?>
+                            </select>
+                        <?php endif; ?>
+                        <button type="submit" class="link danger icon-btn" title="Remove" aria-label="Remove <?= e($name) ?>" data-confirm="Remove this category?<?= $u['count'] > 0 ? ' Its transactions move to the category you picked.' : '' ?>"><?= \Monster\trashIcon() ?></button>
+                    </form>
+                </td>
+            </tr>
         <?php endforeach; ?>
-        <div class="row budget-row">
-            <input type="text" name="cat[]" placeholder="New category" aria-label="New category">
-            <input type="number" step="0.01" min="0" name="amt[]" placeholder="0.00" aria-label="Budget for new category">
+        </tbody>
+    </table>
+    <datalist id="all-cats">
+        <?php foreach (array_keys($categoryUsage) as $c): ?><option value="<?= e($c) ?>"><?php endforeach; ?>
+    </datalist>
+    <form method="post" action="/settings/categories/add" class="form inline-add">
+        <input type="hidden" name="csrf" value="<?= csrfToken() ?>">
+        <div class="row">
+            <label>New category <input type="text" name="name" required maxlength="<?= \Monster\Categories::MAX_LENGTH ?>" placeholder="e.g. Gas, Ice, Permits"></label>
         </div>
-        <div class="actions"><button type="submit">Save budgets</button></div>
+        <div class="actions"><button type="submit">Add category</button></div>
     </form>
 </section>
 <?php endif; ?>

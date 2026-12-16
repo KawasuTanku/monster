@@ -11,8 +11,16 @@ energy drinks. Hosted at **monster.warpstrand.com** (Caddy + PHP-FPM).
   and note; search, paginate, edit, duplicate and delete entries.
 - **Dashboard**: revenue / expenses / net profit, money owed on tabs, stock
   value and low-stock warnings.
-- **Report**: filter by type, category and date range; monthly ROI chart and
-  breakdown; **budget vs actual** per category; export to **CSV** or **PDF**.
+- **Report**: date presets (this month, last month, last 3 months, this year,
+  last year, all time) or a custom range, filtered by type and category.
+  Summary cards follow the filters and compare with the previous period
+  (a running period with the same days so far). **Product margin** from
+  item-linked sales and each can's average cost; month-by-month revenue /
+  expenses / profit chart; best sellers; expenses by category; running
+  profit; export to **CSV** or **PDF**.
+- **Categories** (Settings, admins): add, rename or merge (every transaction
+  using it is updated), and remove (its transactions move to another
+  category). A backup is taken before any change that touches transactions.
 - **Inventory** per can: stock levels, unit cost (weighted average across
   restocks), unit price, per-item profit, and a **discontinued** flag.
   Sales and expenses can be linked to an item to move stock automatically.
@@ -136,7 +144,7 @@ sudo -u www-data php bin/create-admin.php <username>
 
 ## Users & roles
 
-- **Admin**: everything, plus user management, backups, budgets, restock
+- **Admin**: everything, plus user management, backups, categories, restock
   defaults, the API token, and "Delete all transactions". The **last admin can
   never be demoted or deleted**.
 - **Member**: dashboard, transactions, report and exports, inventory and tabs
@@ -161,7 +169,8 @@ into the users table automatically, with the owner as admin.
   (`monster-…json`, including `pre-deploy` ones) are kept until deleted.
 - Take one from the shell with `sudo -u www-data php bin/backup.php [label]`.
 - Snapshots hold the **business data only**: transactions, inventory,
-  customers, tab payments, budgets and restock settings. They contain **no
+  customers, tab payments, money accounts, cash entries, categories and
+  restock settings. They contain **no
   user accounts, password hashes, API token or login-lockout state**.
 - **Restoring never changes accounts or the API token**, so it cannot lock
   anyone out. Older full backups that still contain users are accepted; those

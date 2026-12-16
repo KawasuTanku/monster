@@ -8,7 +8,8 @@ namespace Monster;
  * Backup & restore for the Monster store.
  *
  * Backups are portable JSON snapshots of the business data (transactions,
- * inventory, customers, tab payments, budget/restock settings). User accounts,
+ * inventory, customers, tab payments, money accounts, cash entries, category
+ * and restock settings). User accounts,
  * password hashes and the API token are never included (see Storage::exportDump),
  * and files are written 0600. They live in a `backups/` subdirectory (gitignored) and are safe to
  * restore onto either the SQLite store or a future storage backend — Backup never

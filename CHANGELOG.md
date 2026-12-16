@@ -8,6 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Report overhaul**: date presets; summary cards compared with the previous
+  period; product margin (item-linked sales vs each can's average cost) in
+  place of ROI; month-by-month revenue / expenses / profit chart with hover,
+  tap and keyboard tooltips; best sellers; expenses by category. The PDF
+  export follows suit.
+- **Category management** in Settings (admins): add, rename / merge, and
+  remove with reassignment, each touching transactions only after a backup.
+  Category pickers use the managed list; a name typed in another case lands
+  in the existing category. The list is included in backups.
 - **Cash tracking** (`/cash`): money accounts (Cash box, Bank, Venmo seeded)
   with an opening balance as of a date; sales, expenses, restocks and tab
   payments carry an account; transfers, owner money in / draws and cash counts
@@ -36,6 +45,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `start` reclaims the port from any stray `php -S` bound to it, so we stop
   accumulating orphaned dev servers across sessions. Override the port with
   `MONSTER_DEV_PORT`.
+
+### Removed
+- **Budgets**: the budget editor, the report's budget-vs-actual section and
+  budgets in backups. Restoring an older backup that has budgets still works.
 
 ### Changed
 - **Hosting moved** from FrankenPHP to Caddy + PHP-FPM 8.3 (pool user
@@ -67,6 +80,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CSRF check on logout; CSRF token rotated on login.
 
 ### Fixed
+- Report summary cards ignored the type and date filters (always all-time),
+  and the ROI card's markup had a stray `>`.
+- Saving a transaction with an expired session crashed the page; it now says
+  so and nothing is saved.
 - Transactions list: the linked inventory item's name now shows (it was looked
   up by the transaction id instead of the item id).
 - Restoring a backup whose rows lack a newer column no longer fails on the
