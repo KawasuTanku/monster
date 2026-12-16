@@ -11,11 +11,11 @@ use function Monster\csrfToken;
 ?>
 <h1>Sell</h1>
 <?php if ($items === []): ?>
-    <p class="muted">Add your drinks on the <a href="/inventory">Inventory</a> page first; then selling is a tap per can.</p>
+    <p class="muted">Add your drinks on the <a href="/inventory">Inventory</a> page first; then selling is a tap per unit.</p>
 <?php else: ?>
 <form method="post" action="/sell/record" class="sell" id="sell-form">
     <input type="hidden" name="csrf" value="<?= csrfToken() ?>">
-    <p class="muted">Tap a drink for each can sold, then record the sale. Stock, sales and profit update together.</p>
+    <p class="muted">Tap a drink for each unit sold, then record the sale. Stock, sales and profit update together.</p>
     <div class="sell-grid">
         <?php foreach ($items as $i): ?>
             <?php $start = $preselect === $i->id ? 1 : 0; ?>
@@ -28,7 +28,7 @@ use function Monster\csrfToken;
                 </button>
                 <div class="stepper">
                     <button type="button" class="sell-minus" aria-label="One fewer">−</button>
-                    <input type="number" name="qty[<?= e($i->id) ?>]" min="0" step="1" value="<?= $start ?>" inputmode="numeric" aria-label="Cans of <?= e(trim($i->name . ' ' . $i->variant)) ?>">
+                    <input type="number" name="qty[<?= e($i->id) ?>]" min="0" step="1" value="<?= $start ?>" inputmode="numeric" aria-label="Units of <?= e(trim($i->name . ' ' . $i->variant)) ?>">
                     <button type="button" class="sell-plus" aria-label="One more">+</button>
                 </div>
             </div>
@@ -36,7 +36,7 @@ use function Monster\csrfToken;
     </div>
 
     <div class="card sell-checkout">
-        <div class="sell-summary" aria-live="polite"><strong id="sell-count">0 cans</strong> · list price <span id="sell-list">$0.00</span></div>
+        <div class="sell-summary" aria-live="polite"><strong id="sell-count">0 units</strong> · list price <span id="sell-list">$0.00</span></div>
         <div class="row">
             <label>Total charged ($)
                 <input type="number" name="total" id="sell-total" min="0" step="0.01" placeholder="0.00" inputmode="decimal">
@@ -81,15 +81,15 @@ use function Monster\csrfToken;
     var total = document.getElementById('sell-total');
     function qtyOf(tile) { return tile.querySelector('input[type="number"]'); }
     function update() {
-        var cans = 0, sum = 0;
+        var units = 0, sum = 0;
         form.querySelectorAll('.sell-item').forEach(function (tile) {
             var n = Math.max(0, parseInt(qtyOf(tile).value || '0', 10) || 0);
-            cans += n;
+            units += n;
             sum += n * parseFloat(tile.getAttribute('data-price') || '0');
             tile.classList.toggle('picked', n > 0);
             tile.classList.toggle('over', n > parseInt(tile.getAttribute('data-stock') || '0', 10));
         });
-        count.textContent = cans + (cans === 1 ? ' can' : ' cans');
+        count.textContent = units + (units === 1 ? ' unit' : ' units');
         list.textContent = '$' + sum.toFixed(2);
         total.placeholder = sum.toFixed(2);
     }

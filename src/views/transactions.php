@@ -63,15 +63,15 @@ use function Monster\accountSelect;
                     <option value="">— none —</option>
                     <?php foreach ($items as $it): ?>
                         <?php if ($it->discontinued && $it->qtyOnHand === 0 && !($edit && $edit->itemId === $it->id)) continue; ?>
-                        <option value="<?= e($it->id) ?>" data-price="<?= e(money($it->unitPrice)) ?>" data-cost="<?= e(money($it->unitCost)) ?>"<?= $edit && $edit->itemId === $it->id ? ' selected' : '' ?>><?= e(itemLabel($it)) ?> — $<?= e(money($it->unitPrice)) ?>/can</option>
+                        <option value="<?= e($it->id) ?>" data-price="<?= e(money($it->unitPrice)) ?>" data-cost="<?= e(money($it->unitCost)) ?>"<?= $edit && $edit->itemId === $it->id ? ' selected' : '' ?>><?= e(itemLabel($it)) ?> — $<?= e(money($it->unitPrice)) ?>/unit</option>
                     <?php endforeach; ?>
                 </select>
             </label>
-            <label>Qty (cans)
+            <label>Qty (units)
                 <input type="number" step="1" min="0" name="qty" id="qty" value="<?= $edit ? e((string) $edit->qty) : '1' ?>">
             </label>
         </div>
-        <p class="muted">Linking auto-fills the amount: a sale uses price × qty and takes the cans off stock; an expense uses cost × qty and adds them.<?= $edit ? ' Changing the item, quantity or type here updates stock to match.' : '' ?> Selling several drinks at once is quicker on <a href="/sell">Sell</a>.</p>
+        <p class="muted">Linking auto-fills the amount: a sale uses price × qty and takes the units off stock; an expense uses cost × qty and adds them.<?= $edit ? ' Changing the item, quantity or type here updates stock to match.' : '' ?> Selling several drinks at once is quicker on <a href="/sell">Sell</a>.</p>
     </details>
     <div class="actions">
         <button type="submit"><?= $edit ? 'Save changes' : 'Add transaction' ?></button>

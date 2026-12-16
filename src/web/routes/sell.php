@@ -99,7 +99,7 @@ if ($uri === '/sell/record' && $method === 'POST') {
     $date = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) ($_POST['date'] ?? '')) ? (string) $_POST['date'] : date('Y-m-d');
     $note = trim((string) ($_POST['note'] ?? ''));
     $category = $app->categories->ensure('Retail');
-    $cans = 0;
+    $units = 0;
     foreach ($lines as $line) {
         $t = new Transaction();
         $t->id = bin2hex(random_bytes(12));
@@ -115,11 +115,11 @@ if ($uri === '/sell/record' && $method === 'POST') {
         $t->customerId = $customer?->id ?? '';
         $app->stock->apply($t);
         $app->txns->save($t);
-        $cans += $line['qty'];
+        $units += $line['qty'];
     }
     $_SESSION['sellPayTo'] = $payTo;
     $where = $customer !== null ? 'on ' . $customer->name . "'s tab" : 'to ' . ($app->accounts->find($accountId)?->name ?? 'the account');
-    setFlash('Sold ' . $cans . ' can' . ($cans === 1 ? '' : 's') . ' for $' . money($total) . ', ' . $where . '.');
+    setFlash('Sold ' . $units . ' unit' . ($units === 1 ? '' : 's') . ' for $' . money($total) . ', ' . $where . '.');
     header('Location: /sell'); return;
 }
 

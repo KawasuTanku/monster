@@ -21,14 +21,14 @@ energy drinks. Hosted at **monster.warpstrand.com** (Caddy + PHP-FPM).
   last year, all time) or a custom range, filtered by type and category.
   Summary cards follow the filters and compare with the previous period
   (a running period with the same days so far). **Product margin** from
-  item-linked sales and each can's average cost; month-by-month revenue /
+  item-linked sales and each unit's average cost; month-by-month revenue /
   expenses / profit chart; best sellers; expenses by category; running
   profit; export to **CSV** or **PDF**.
 - **Categories** (Settings, admins): add, rename or merge (every transaction
   using it is updated), and remove (its transactions move to another
   category). A backup is taken before any change that touches transactions.
   Restocks are filed under **Stock**, and keep following it if it is renamed.
-- **Inventory** per can: stock levels, unit cost (weighted average across
+- **Inventory** per unit (a can, a bottle): stock levels, unit cost (weighted average across
   restocks), unit price, per-item profit, and a **discontinued** flag.
   Sales and expenses can be linked to an item to move stock automatically.
   **count** corrects what's on the shelf without recording a sale.

@@ -24,7 +24,7 @@ $query = static fn(array $over = []): string => http_build_query(array_filter(
 $signed = static fn(float $v): string => Charts::signed($v);
 
 $delta = static fn(float $cur, float $was, bool $upIsGood): string => \Monster\changeNote($cur, $was, $upIsGood);
-$unitsText = static fn(float $u): string => rtrim(rtrim(number_format($u, 2, '.', ','), '0'), '.') . ' can' . (abs($u - 1) < 1e-9 ? '' : 's');
+$unitsText = static fn(float $u): string => rtrim(rtrim(number_format($u, 2, '.', ','), '0'), '.') . ' unit' . (abs($u - 1) < 1e-9 ? '' : 's');
 ?>
 <h1>Report</h1>
 
@@ -95,7 +95,7 @@ $unitsText = static fn(float $u): string => rtrim(rtrim(number_format($u, 2, '.'
 <?php if ($prev): ?>
     <p class="muted small period-note">Compared with <?= e($prev['label']) ?><?= $filters['to'] > date('Y-m-d') && $filters['from'] <= date('Y-m-d') ? ' (the same point in the previous period)' : '' ?>.</p>
 <?php endif; ?>
-<p class="muted small period-note">Product margin = what item-linked sales earned minus those cans' average cost, as a share of their revenue. Unlike net profit, stock you bought but haven't sold yet doesn't count against it.</p>
+<p class="muted small period-note">Product margin = what item-linked sales earned minus those units' average cost, as a share of their revenue. Unlike net profit, stock you bought but haven't sold yet doesn't count against it.</p>
 
 <section class="card">
     <h2>Month by month</h2>
@@ -119,13 +119,13 @@ $unitsText = static fn(float $u): string => rtrim(rtrim(number_format($u, 2, '.'
         <p class="muted">No sales linked to products in this period. Link a sale to an inventory item to see it here.</p>
     <?php else:
         $maxP = max(array_map(static fn($p) => abs($p['profit']), $products)) ?: 1.0; ?>
-        <p class="muted small">Profit per product: sales minus the cans' average cost.</p>
+        <p class="muted small">Profit per product: sales minus the units' average cost.</p>
         <ol class="barlist">
         <?php foreach ($products as $p): ?>
             <li tabindex="0" data-tip="<?= e((string) json_encode(['title' => $p['label'], 'rows' => [
                     ['Profit', $signed($p['profit']), 's3'],
                     ['Revenue', '$' . money($p['revenue']), 'none'],
-                    ['Cost of cans', '$' . money($p['cost']), 'none'],
+                    ['Cost of units', '$' . money($p['cost']), 'none'],
                     ['Sold', $unitsText($p['units']), 'none'],
                     ['Margin', $p['marginPct'] !== null ? number_format($p['marginPct'], 1) . '%' : '—', 'none'],
                 ]])) ?>">

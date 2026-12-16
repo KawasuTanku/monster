@@ -894,7 +894,7 @@ curl("$base/inventory/save", $cookie, 'POST', ['csrf' => csrfOf(curl("$base/inve
 $mangoId = (string) $pdoCash->query("SELECT id FROM inventory WHERE sku = 'ED-MNG'")->fetchColumn();
 $cashBefore = cashApp()->cash->balance(cashApp()->accounts->find('acct_cashbox'));
 $sold = curl("$base/sell/record", $cookie, 'POST', ['csrf' => $csrfSell, 'qty' => [$invId2 => '1', $mangoId => '3'], 'payTo' => 'acct:acct_cashbox', 'total' => '', 'note' => 'market day']);
-assertHas($sold, 'Sold 4 cans for $', 'a quick sale of 4 cans is recorded');
+assertHas($sold, 'Sold 4 units for $', 'a quick sale of 4 units is recorded');
 assertHas($invQty($mangoId) === 7 && $invQty($invId2) === $before2 - 1 ? 'ok' : '', 'ok', 'stock drops for each drink (Mango 10 → 7)');
 $mangoSale = $pdoCash->query("SELECT amount, itemId, qty, accountId, category, note FROM transactions WHERE itemId = " . $pdoCash->quote($mangoId))->fetch(\PDO::FETCH_ASSOC);
 assertHas(abs((float) $mangoSale['amount'] - 9.0) < 0.001 && (float) $mangoSale['qty'] === 3.0 && $mangoSale['accountId'] === 'acct_cashbox' && $mangoSale['category'] === 'Retail' && $mangoSale['note'] === 'market day' ? 'ok' : '', 'ok', 'each drink is its own linked sale at list price (3 × $3.00) into the Cash box');

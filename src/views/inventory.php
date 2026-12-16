@@ -27,11 +27,11 @@ $reorderIds = array_flip(array_map(static fn(array $r): string => $r['item']->id
 $reorderCost = array_sum(array_column($reorder, 'cost'));
 ?>
 <h1>Inventory</h1>
-<p class="muted">Units are per can. Stock value = on-hand × unit cost. To sell, use <a href="/sell">Sell</a>; <strong>count</strong> corrects what's on the shelf without recording a sale.</p>
+<p class="muted">Quantities are in units (a can, a bottle). Stock value = on-hand × unit cost. To sell, use <a href="/sell">Sell</a>; <strong>count</strong> corrects what's on the shelf without recording a sale.</p>
 
 <section class="cards">
     <div class="stat"><div class="label">Items</div><div class="value"><?= count($items) ?></div></div>
-    <div class="stat"><div class="label">Cans on hand</div><div class="value"><?= array_sum(array_map(static fn($i) => $i->qtyOnHand, $items)) ?></div></div>
+    <div class="stat"><div class="label">Units on hand</div><div class="value"><?= array_sum(array_map(static fn($i) => $i->qtyOnHand, $items)) ?></div></div>
     <div class="stat"><div class="label">Stock value</div><div class="value">$<?= money($totalValue) ?></div></div>
     <a class="stat stat-link<?= $reorder !== [] ? ' danger' : '' ?><?= $onlyReorder ? ' selected' : '' ?>" href="<?= $onlyReorder ? '/inventory' : '/inventory?view=reorder' ?>">
         <div class="label">Needs reorder</div>
@@ -147,7 +147,7 @@ $back = $onlyReorder ? '<input type="hidden" name="back" value="reorder">' : '';
                 <td class="num" data-label="Reorder at"><?= $i->reorderAt > 0 ? e((string) $i->reorderAt) : ($autoPoint > 0 ? e((string) $autoPoint) . ' (auto)' : '—') ?></td>
                 <td class="num" data-label="Order qty"><?= $restockQty > 0 ? e((string) $restockQty) : '—' ?></td>
                 <td class="num restock-cost">
-                    <input type="number" min="0" step="0.01" name="cost" form="<?= e($rf) ?>" value="<?= money($i->unitCost) ?>" class="cost" title="Cost per can for this restock (defaults to current cost)" aria-label="Restock cost per can">
+                    <input type="number" min="0" step="0.01" name="cost" form="<?= e($rf) ?>" value="<?= money($i->unitCost) ?>" class="cost" title="Cost per unit for this restock (defaults to current cost)" aria-label="Restock cost per unit">
                     <?= \Monster\accountSelect($accounts, $restockAccount, false, 'form="' . e($rf) . '" class="restock-account" title="Paid from" aria-label="Restock paid from"') ?>
                 </td>
                 <td class="row-actions">
@@ -160,7 +160,7 @@ $back = $onlyReorder ? '<input type="hidden" name="back" value="reorder">' : '';
                             <input type="hidden" name="csrf" value="<?= csrfToken() ?>">
                             <input type="hidden" name="id" value="<?= e($i->id) ?>">
                             <?= $back ?>
-                            <label class="sr-only" for="<?= e($cf) ?>-n">Cans actually on hand</label>
+                            <label class="sr-only" for="<?= e($cf) ?>-n">Units actually on hand</label>
                             <input id="<?= e($cf) ?>-n" type="number" min="0" step="1" name="set" value="<?= (int) $i->qtyOnHand ?>" class="count-input">
                             <button type="submit" class="small-btn">Set</button>
                         </form>

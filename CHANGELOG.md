@@ -77,6 +77,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Changes against the previous period are shown in dollars when a percentage
   would mislead (from a tiny or negative amount).
 - Links use a readable blue on the dark background.
+- Stock is counted in **units** rather than cans (items can be cans or
+  bottles): Inventory, Sell, Transactions and the Report say "units".
 - The customer page's "Add charge" form gives way to Sell (`/sell?tab=…`);
   the old charge route still works.
 - Phone tab bar links open straight away (they waited 0.2 s for a fade; the
