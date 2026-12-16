@@ -200,6 +200,7 @@ if ($uri === '/' || $uri === '/dashboard') {
         'lowItems' => $lowItems,
         'cashBalances' => $app->cash->balances(),
         'totalCash' => $app->cash->totalCash(),
+        'owedToOwner' => $app->cash->owedToOwner(),
     ]);
 }
 
@@ -829,7 +830,11 @@ if ($uri === '/cash' && $method === 'GET') {
         'title' => 'Cash', 'user' => $user, 'isAdmin' => $isAdmin,
         'balances' => $app->cash->balances(),
         'totalCash' => $app->cash->totalCash(),
+        'owedToOwner' => $app->cash->owedToOwner(),
         'accounts' => $app->accounts->active(),
+        // Real money only: an "Owed to owner" account cannot be counted, and
+        // the owner's own money in / draws go to and from real accounts.
+        'moneyAccounts' => array_values(array_filter($app->accounts->active(), static fn(Account $a): bool => !$a->isOwed())),
         'allAccounts' => $app->accounts->all(),
         'accountMap' => $app->accounts->map(),
         'entries' => array_slice($app->cashEntries->all(), 0, 25),
@@ -855,7 +860,11 @@ if ($uri === '/cash/transfer' && $method === 'POST') {
             $c = newCashEntry(CashEntry::KIND_TRANSFER, $from->id, $amount);
             $c->toAccountId = $to->id;
             $app->cashEntries->save($c);
-            setFlash('Moved $' . money($amount) . ' from ' . $from->name . ' to ' . $to->name . '.');
+            setFlash(match (true) {
+                $to->isOwed() && !$from->isOwed() => 'Repaid you $' . money($amount) . ' from ' . $from->name . '.',
+                $from->isOwed() && !$to->isOwed() => 'Recorded a $' . money($amount) . ' loan from you into ' . $to->name . '.',
+                default => 'Moved $' . money($amount) . ' from ' . $from->name . ' to ' . $to->name . '.',
+            });
         }
     }
     header('Location: /cash'); return;
@@ -866,8 +875,8 @@ if ($uri === '/cash/owner' && $method === 'POST') {
         $account = $app->accounts->findActive((string) ($_POST['accountId'] ?? ''));
         $kind = ($_POST['direction'] ?? '') === 'out' ? CashEntry::KIND_OWNER_OUT : CashEntry::KIND_OWNER_IN;
         $amount = round(max(0.0, (float) ($_POST['amount'] ?? 0)), 2);
-        if ($account === null || $amount <= 0) {
-            setFlash('Pick an account and enter an amount greater than zero.');
+        if ($account === null || $account->isOwed() || $amount <= 0) {
+            setFlash('Pick a money account and enter an amount greater than zero.');
         } else {
             $app->cashEntries->save(newCashEntry($kind, $account->id, $amount));
             setFlash(($kind === CashEntry::KIND_OWNER_IN ? 'Recorded $' . money($amount) . ' of your money into ' : 'Recorded a $' . money($amount) . ' draw from ') . $account->name . '.');
@@ -880,8 +889,8 @@ if ($uri === '/cash/count' && $method === 'POST') {
     if (csrfValid($_POST['csrf'] ?? null)) {
         $account = $app->accounts->findActive((string) ($_POST['accountId'] ?? ''));
         $raw = trim((string) ($_POST['counted'] ?? ''));
-        if ($account === null || $raw === '' || !is_numeric($raw)) {
-            setFlash('Pick an account and enter the amount you counted.');
+        if ($account === null || $account->isOwed() || $raw === '' || !is_numeric($raw)) {
+            setFlash('Pick a money account and enter the amount you counted.');
         } else {
             $counted = round((float) $raw, 2);
             $c = newCashEntry(CashEntry::KIND_COUNT, $account->id, 0.0);
@@ -928,6 +937,11 @@ if ($uri === '/cash/accounts/save' && $method === 'POST') {
             $kind = (string) ($_POST['kind'] ?? '');
             $a->kind = array_key_exists($kind, Account::KINDS) ? $kind : Account::KIND_CASH;
             $a->openingBalance = round((float) ($_POST['openingBalance'] ?? 0), 2);
+            // For "Owed to owner" the form asks what the business owes you, a
+            // positive amount; owing is stored as a negative balance.
+            if ($a->isOwed()) {
+                $a->openingBalance = -$a->openingBalance;
+            }
             $a->openingDate = preg_match('/^\d{4}-\d{2}-\d{2}$/', $_POST['openingDate'] ?? '') ? $_POST['openingDate'] : '';
             $a->archived = ($_POST['archived'] ?? '') === '1';
             $app->accounts->save($a);
@@ -1198,7 +1212,7 @@ function handle_api_request(Monster\App $app, string $uri, string $method): void
                 'last_count_date' => $b['lastCount']?->date,
             ];
         }
-        echo jsonResponse(['accounts' => $accounts, 'total' => $app->cash->totalCash()]);
+        echo jsonResponse(['accounts' => $accounts, 'total' => $app->cash->totalCash(), 'owed_to_owner' => $app->cash->owedToOwner()]);
         return;
     }
 

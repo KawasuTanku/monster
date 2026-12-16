@@ -40,9 +40,14 @@ use function Monster\moneyClass;
         <div class="value <?= moneyClass($totalCash) ?>">$<?= money($totalCash) ?></div>
     </div>
     <?php foreach ($cashBalances as $b): ?>
-    <a class="stat stat-link" href="/cash?account=<?= e($b['account']->id) ?>">
+    <a class="stat stat-link<?= $b['account']->isOwed() ? ' owed' : '' ?>" href="/cash?account=<?= e($b['account']->id) ?>">
         <div class="label"><?= e($b['account']->name) ?></div>
-        <div class="value <?= $b['balance'] < 0 ? 'neg' : '' ?>">$<?= money($b['balance']) ?></div>
+        <?php if ($b['account']->isOwed()): ?>
+            <div class="value">$<?= money(abs($b['balance'])) ?></div>
+            <div class="muted small"><?= $b['balance'] <= 0.005 ? 'Business owes you' : 'You owe the business' ?></div>
+        <?php else: ?>
+            <div class="value <?= $b['balance'] < 0 ? 'neg' : '' ?>">$<?= money($b['balance']) ?></div>
+        <?php endif; ?>
     </a>
     <?php endforeach; ?>
 </section>

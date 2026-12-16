@@ -18,7 +18,19 @@ final class Account
     public const KIND_CASH = 'cash';
     public const KIND_BANK = 'bank';
     public const KIND_APP = 'app';
-    public const KINDS = [self::KIND_CASH => 'Cash', self::KIND_BANK => 'Bank', self::KIND_APP => 'Payment app'];
+    /**
+     * Money the business owes the owner, e.g. stock bought out of pocket. Not
+     * cash: left out of the cash total and never counted. Paying from it
+     * pushes the balance below zero; a negative balance is the amount owed,
+     * and moving money into it from a real account repays the owner.
+     */
+    public const KIND_OWED = 'owed';
+    public const KINDS = [
+        self::KIND_CASH => 'Cash',
+        self::KIND_BANK => 'Bank',
+        self::KIND_APP => 'Payment app',
+        self::KIND_OWED => 'Owed to owner',
+    ];
 
     public string $id = '';
     public string $name = '';
@@ -59,6 +71,11 @@ final class Account
             'sortOrder' => $this->sortOrder,
             'createdAt' => $this->createdAt,
         ];
+    }
+
+    public function isOwed(): bool
+    {
+        return $this->kind === self::KIND_OWED;
     }
 
     /** Does a movement dated $date count towards this account's balance? */

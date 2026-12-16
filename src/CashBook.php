@@ -39,14 +39,19 @@ final class CashBook
     public function ledger(Account $account, ?string $asOf = null): array
     {
         $rows = [];
+        $owed = $account->isOwed();
         foreach ($this->txns->all() as $t) {
             if ($t->accountId !== $account->id || $t->customerId !== '') {
                 continue;
             }
             $isSale = $t->type === Transaction::TYPE_SALE;
+            $label = $isSale ? 'Sale' : 'Expense';
+            if ($owed) {
+                $label = $isSale ? 'Sale money kept by you' : 'Paid by you';
+            }
             $rows[] = [
                 'date' => $t->date, 'createdAt' => $t->createdAt,
-                'kind' => $t->type, 'label' => $isSale ? 'Sale' : 'Expense',
+                'kind' => $t->type, 'label' => $label,
                 'note' => trim($t->category . ($t->note !== '' ? ' · ' . $t->note : ''), ' ·'),
                 'amount' => $isSale ? $t->amount : -$t->amount, 'ref' => 'txn:' . $t->id,
             ];
@@ -57,11 +62,12 @@ final class CashBook
             }
             $rows[] = [
                 'date' => $p->date, 'createdAt' => $p->createdAt,
-                'kind' => 'tab_payment', 'label' => 'Tab payment', 'note' => $p->note,
+                'kind' => 'tab_payment', 'label' => $owed ? 'Tab payment kept by you' : 'Tab payment', 'note' => $p->note,
                 'amount' => $p->amount, 'ref' => 'pay:' . $p->customerId,
             ];
         }
         $names = $this->accountNames();
+        $map = $this->accounts->map();
         foreach ($this->entries->all() as $c) {
             $effect = $c->effectOn($account->id);
             $touches = $c->accountId === $account->id || $c->toAccountId === $account->id;
@@ -70,9 +76,17 @@ final class CashBook
             }
             $label = $c->label();
             if ($c->kind === CashEntry::KIND_TRANSFER) {
-                $label = $c->toAccountId === $account->id
-                    ? 'Transfer from ' . ($names[$c->accountId] ?? '?')
-                    : 'Transfer to ' . ($names[$c->toAccountId] ?? '?');
+                $incoming = $c->toAccountId === $account->id;
+                $other = $incoming ? $c->accountId : $c->toAccountId;
+                $otherOwed = ($map[$other] ?? null)?->isOwed() ?? false;
+                $label = match (true) {
+                    $owed && $incoming => 'Repaid you from ' . ($names[$other] ?? '?'),
+                    $owed => 'Loan to ' . ($names[$other] ?? '?'),
+                    $otherOwed && $incoming => 'Loan from you',
+                    $otherOwed => 'Repaid you',
+                    $incoming => 'Transfer from ' . ($names[$other] ?? '?'),
+                    default => 'Transfer to ' . ($names[$other] ?? '?'),
+                };
             } elseif ($c->kind === CashEntry::KIND_COUNT) {
                 $label = 'Count: $' . money((float) $c->counted)
                     . (abs($c->amount) < 0.005 ? ' (matched)' : ' (' . ($c->amount > 0 ? 'over' : 'short') . ' $' . money(abs($c->amount)) . ')');
@@ -134,10 +148,31 @@ final class CashBook
         return $out;
     }
 
-    /** Sum of all account balances. */
+    /** Sum of the real money accounts' balances ("Owed to owner" excluded). */
     public function totalCash(): float
     {
-        return round(array_sum(array_column($this->balances(), 'balance')), 2);
+        $total = 0.0;
+        foreach ($this->balances() as $b) {
+            if (!$b['account']->isOwed()) {
+                $total += $b['balance'];
+            }
+        }
+        return round($total, 2);
+    }
+
+    /**
+     * What the business owes the owner across "Owed to owner" accounts, as a
+     * positive number (negative if the owner has been repaid more than lent).
+     */
+    public function owedToOwner(): float
+    {
+        $owed = 0.0;
+        foreach ($this->balances() as $b) {
+            if ($b['account']->isOwed()) {
+                $owed -= $b['balance'];
+            }
+        }
+        return round($owed, 2);
     }
 
     /**
@@ -166,6 +201,12 @@ final class CashBook
      * charges count when they are paid, not when they are made. Transfers move
      * money between accounts and cancel out, so they are not listed.
      *
+     * "Owed to owner" accounts are the owner's money, not the business's:
+     * spending from one is an expense paid for with a loan from the owner
+     * (ownerIn), money landing in one (sales kept, repayments) is paid out to
+     * the owner (ownerOut). So ownerIn / ownerOut cover both contributions and
+     * draws and loans and repayments.
+     *
      * @param array{from?: string, to?: string} $filters
      * @return array{months: list<array<string, mixed>>, totals: array<string, float>}
      */
@@ -186,16 +227,39 @@ final class CashBook
             $buckets[$p][$field] += $amount;
         };
 
+        $owedIds = [];
+        foreach ($this->accounts->all() as $a) {
+            if ($a->isOwed()) {
+                $owedIds[$a->id] = true;
+            }
+        }
         foreach ($this->txns->all() as $t) {
             if ($t->customerId !== '') {
                 continue; // tab charge: no cash until it is paid
             }
-            $add($t->date, $t->type === Transaction::TYPE_EXPENSE ? 'expenses' : 'sales', $t->amount);
+            $isExpense = $t->type === Transaction::TYPE_EXPENSE;
+            $add($t->date, $isExpense ? 'expenses' : 'sales', $t->amount);
+            if (isset($owedIds[$t->accountId])) {
+                $add($t->date, $isExpense ? 'ownerIn' : 'ownerOut', $t->amount);
+            }
         }
         foreach ($this->payments->all() as $p) {
             $add($p->date, 'tabPayments', $p->amount);
+            if (isset($owedIds[$p->accountId])) {
+                $add($p->date, 'ownerOut', $p->amount);
+            }
         }
         foreach ($this->entries->all() as $c) {
+            if ($c->kind === CashEntry::KIND_TRANSFER) {
+                $fromOwed = isset($owedIds[$c->accountId]);
+                $toOwed = isset($owedIds[$c->toAccountId]);
+                if ($fromOwed && !$toOwed) {
+                    $add($c->date, 'ownerIn', $c->amount);   // loan from the owner
+                } elseif ($toOwed && !$fromOwed) {
+                    $add($c->date, 'ownerOut', $c->amount);  // owner repaid
+                }
+                continue;
+            }
             match ($c->kind) {
                 CashEntry::KIND_OWNER_IN => $add($c->date, 'ownerIn', $c->amount),
                 CashEntry::KIND_OWNER_OUT => $add($c->date, 'ownerOut', $c->amount),

@@ -13,7 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   payments carry an account; transfers, owner money in / draws and cash counts
   (with over/short adjustment) as entries that never affect profit; per-account
   history, monthly cash flow, cash cards on the dashboard, an Account column in
-  the CSV export and `GET /api/cash`. Backups (format version 3) include
+  the CSV export and `GET /api/cash`. An "Owed to owner" account kind tracks
+  what the business owes the owner for out-of-pocket purchases and
+  repayments, kept out of the cash total. Backups (format version 3) include
   accounts and cash entries; restoring an older backup keeps the current
   accounts.
 - **Tabs**: customers who pay later, with charges (optionally linked to an

@@ -1,7 +1,9 @@
 <?php
 declare(strict_types=1);
 /** @var list<array{account: \Monster\Account, balance: float, lastCount: ?\Monster\CashEntry}> $balances */
-/** @var float $totalCash */
+/** @var float $totalCash real money only */
+/** @var float $owedToOwner what the business owes the owner (positive) */
+/** @var list<\Monster\Account> $moneyAccounts active accounts that hold real money */
 /** @var list<\Monster\Account> $accounts active accounts */
 /** @var list<\Monster\Account> $allAccounts every account, archived included */
 /** @var array<string, \Monster\Account> $accountMap */
@@ -30,6 +32,20 @@ $balanceNow = [];
 foreach ($balances as $b) {
     $balanceNow[$b['account']->id] = $b['balance'];
 }
+// An "Owed to owner" balance is stored negative (the business owes you);
+// show it as the positive amount owed.
+$owedText = static fn(float $balance): string => $balance <= 0.005
+    ? 'owes you $' . money(abs($balance))
+    : 'you owe $' . money($balance);
+$isOwedId = static fn(string $id): bool => ($accountMap[$id] ?? null)?->isOwed() ?? false;
+$entryLabel = static function (CashEntry $c) use ($isOwedId): string {
+    if ($c->kind === CashEntry::KIND_TRANSFER) {
+        if ($isOwedId($c->toAccountId) && !$isOwedId($c->accountId)) return 'Repaid you';
+        if ($isOwedId($c->accountId) && !$isOwedId($c->toAccountId)) return 'Loan from you';
+    }
+    return $c->label();
+};
+$hasOwed = array_filter($accounts, static fn(Account $a): bool => $a->isOwed()) !== [];
 ?>
 <h1>Cash</h1>
 <p class="muted">Where your money is right now. Profit is on the <a href="/report">Report</a>; this page tracks the actual cash.</p>
@@ -40,10 +56,15 @@ foreach ($balances as $b) {
         <div class="value <?= moneyClass($totalCash) ?>"><?= $signed($totalCash) ?></div>
     </div>
     <?php foreach ($balances as $b): ?>
-        <a class="stat stat-link<?= $selected && $selected->id === $b['account']->id ? ' selected' : '' ?>" href="/cash?account=<?= e($b['account']->id) ?>">
+        <a class="stat stat-link<?= $b['account']->isOwed() ? ' owed' : '' ?><?= $selected && $selected->id === $b['account']->id ? ' selected' : '' ?>" href="/cash?account=<?= e($b['account']->id) ?>">
             <div class="label"><?= e($b['account']->name) ?><?= $b['account']->archived ? ' (archived)' : '' ?></div>
-            <div class="value <?= $b['balance'] < 0 ? 'neg' : '' ?>"><?= $signed($b['balance']) ?></div>
-            <div class="muted small"><?= $b['lastCount'] ? 'Counted ' . e($b['lastCount']->date) : 'Never counted' ?></div>
+            <?php if ($b['account']->isOwed()): ?>
+                <div class="value"><?= $signed(-$b['balance']) ?></div>
+                <div class="muted small"><?= $b['balance'] <= 0.005 ? 'Business owes you · not in total' : 'You owe the business · not in total' ?></div>
+            <?php else: ?>
+                <div class="value <?= $b['balance'] < 0 ? 'neg' : '' ?>"><?= $signed($b['balance']) ?></div>
+                <div class="muted small"><?= $b['lastCount'] ? 'Counted ' . e($b['lastCount']->date) : 'Never counted' ?></div>
+            <?php endif; ?>
         </a>
     <?php endforeach; ?>
 </section>
@@ -66,7 +87,7 @@ foreach ($balances as $b) {
         <form method="post" action="/cash/count" class="form">
             <input type="hidden" name="csrf" value="<?= csrfToken() ?>">
             <div class="row">
-                <label>Account <?= accountSelect($accounts) ?></label>
+                <label>Account <?= accountSelect($moneyAccounts) ?></label>
                 <label>Amount counted ($)
                     <input type="number" step="0.01" name="counted" required inputmode="decimal">
                 </label>
@@ -81,7 +102,7 @@ foreach ($balances as $b) {
 
     <section class="card">
         <h2>Move money</h2>
-        <p class="muted small">E.g. deposit cash at the bank, or cash out Venmo. Not income or an expense.</p>
+        <p class="muted small">E.g. deposit cash at the bank, or cash out Venmo. Not income or an expense.<?= $hasOwed ? ' To pay yourself back, move money into your “Owed to owner” account.' : '' ?></p>
         <form method="post" action="/cash/transfer" class="form">
             <input type="hidden" name="csrf" value="<?= csrfToken() ?>">
             <div class="row">
@@ -105,7 +126,7 @@ foreach ($balances as $b) {
 
     <section class="card">
         <h2>Your own money</h2>
-        <p class="muted small">Money you put in from your own pocket, or take out for yourself. Not income or an expense.</p>
+        <p class="muted small">Money you put in from your own pocket, or take out for yourself, for good. Not income or an expense. If the business should pay you back, use an “Owed to owner” account instead.</p>
         <form method="post" action="/cash/owner" class="form">
             <input type="hidden" name="csrf" value="<?= csrfToken() ?>">
             <div class="row">
@@ -115,7 +136,7 @@ foreach ($balances as $b) {
                         <option value="out">I took money out</option>
                     </select>
                 </label>
-                <label>Account <?= accountSelect($accounts) ?></label>
+                <label>Account <?= accountSelect($moneyAccounts) ?></label>
             </div>
             <div class="row">
                 <label>Amount ($) <input type="number" step="0.01" min="0.01" name="amount" required inputmode="decimal"></label>
@@ -128,20 +149,22 @@ foreach ($balances as $b) {
 </div>
 
 <?php if ($selected !== null): ?>
+    <?php $flip = $selected->isOwed() ? -1.0 : 1.0; // show "Owed to owner" as amounts owed to you ?>
     <h2 id="ledger"><?= e($selected->name) ?> history <a class="muted small" href="/cash">close</a></h2>
+    <?php if ($selected->isOwed()): ?><p class="muted small">Positive amounts add to what the business owes you; negative ones are repayments.</p><?php endif; ?>
     <?php if ($ledger === []): ?>
         <p class="muted">No entries for this account<?= $selected->openingDate !== '' ? ' since ' . e($selected->openingDate) : '' ?>.</p>
     <?php endif; ?>
     <table class="table">
-        <thead><tr><th>Date</th><th>Entry</th><th>Note</th><th class="num">Amount</th><th class="num">Balance</th></tr></thead>
+        <thead><tr><th>Date</th><th>Entry</th><th>Note</th><th class="num">Amount</th><th class="num"><?= $selected->isOwed() ? 'Owed to you' : 'Balance' ?></th></tr></thead>
         <tbody>
         <?php foreach ($ledger as $r): ?>
             <tr>
                 <td data-label="Date"><?= e($r['date']) ?></td>
                 <td data-label="Entry"><?= e($r['label']) ?></td>
                 <td class="muted" data-label="Note"><?= e($r['note']) ?></td>
-                <td class="num <?= moneyClass($r['amount']) ?>" data-label="Amount"><?= $signed($r['amount']) ?></td>
-                <td class="num" data-label="Balance"><?= $signed($r['balance']) ?></td>
+                <td class="num <?= $selected->isOwed() ? '' : moneyClass($r['amount']) ?>" data-label="Amount"><?= $signed($flip * $r['amount']) ?></td>
+                <td class="num" data-label="Balance"><?= $signed($flip * $r['balance']) ?></td>
             </tr>
         <?php endforeach; ?>
             <tr class="opening">
@@ -149,14 +172,14 @@ foreach ($balances as $b) {
                 <td data-label="Entry">Opening balance</td>
                 <td class="muted" data-label="Note"></td>
                 <td class="num" data-label="Amount"></td>
-                <td class="num" data-label="Balance"><?= $signed($selected->openingBalance) ?></td>
+                <td class="num" data-label="Balance"><?= $signed($flip * $selected->openingBalance) ?></td>
             </tr>
         </tbody>
     </table>
 <?php endif; ?>
 
 <h2>Cash flow by month</h2>
-<p class="muted small">Money that actually came in and went out, whatever the account. Tab sales count when they are paid. Moves between accounts cancel out and are not shown.</p>
+<p class="muted small">Money that actually came in and went out, whatever the account. Tab sales count when they are paid. Moves between accounts cancel out and are not shown. “From you” is money you put in or lent (including purchases you paid for yourself); “Paid to you” is draws and repayments.</p>
 <form method="get" action="/cash" class="filter-bar">
     <?php if ($selected): ?><input type="hidden" name="account" value="<?= e($selected->id) ?>"><?php endif; ?>
     <label>From <input type="date" name="from" value="<?= e($filters['from']) ?>"></label>
@@ -170,8 +193,8 @@ foreach ($balances as $b) {
     <div class="table-wrap">
     <table class="table cash-flow">
         <thead><tr>
-            <th>Month</th><th class="num">Sales</th><th class="num">Tab payments</th><th class="num">Your money in</th>
-            <th class="num">Expenses</th><th class="num">Your draws</th><th class="num">Count adj.</th><th class="num">Net change</th>
+            <th>Month</th><th class="num">Sales</th><th class="num">Tab payments</th><th class="num">From you</th>
+            <th class="num">Expenses</th><th class="num">Paid to you</th><th class="num">Count adj.</th><th class="num">Net change</th>
         </tr></thead>
         <tbody>
         <?php foreach (array_merge($flow['months'], [['label' => 'Total'] + $flow['totals']]) as $m): ?>
@@ -179,9 +202,9 @@ foreach ($balances as $b) {
                 <td data-label="Month"><?= e($m['label']) ?></td>
                 <td class="num" data-label="Sales">$<?= money($m['sales']) ?></td>
                 <td class="num" data-label="Tab payments">$<?= money($m['tabPayments']) ?></td>
-                <td class="num" data-label="Your money in">$<?= money($m['ownerIn']) ?></td>
+                <td class="num" data-label="From you">$<?= money($m['ownerIn']) ?></td>
                 <td class="num" data-label="Expenses">$<?= money($m['expenses']) ?></td>
-                <td class="num" data-label="Your draws">$<?= money($m['ownerOut']) ?></td>
+                <td class="num" data-label="Paid to you">$<?= money($m['ownerOut']) ?></td>
                 <td class="num <?= moneyClass($m['adjustments']) ?>" data-label="Count adj."><?= $signed($m['adjustments']) ?></td>
                 <td class="num <?= moneyClass($m['net']) ?>" data-label="Net change"><strong><?= $signed($m['net']) ?></strong></td>
             </tr>
@@ -201,7 +224,7 @@ foreach ($balances as $b) {
         <?php foreach ($entries as $c): ?>
             <tr>
                 <td data-label="Date"><?= e($c->date) ?></td>
-                <td data-label="Type"><?= e($c->label()) ?></td>
+                <td data-label="Type"><?= e($entryLabel($c)) ?></td>
                 <td data-label="Account"><?= $c->kind === CashEntry::KIND_TRANSFER
                     ? e($acctName($c->accountId)) . ' → ' . e($acctName($c->toAccountId))
                     : e($acctName($c->accountId)) ?></td>
@@ -234,9 +257,9 @@ foreach ($balances as $b) {
         <tr>
             <td data-label="Name"><?= e($a->name) ?></td>
             <td data-label="Kind"><?= e(Account::KINDS[$a->kind] ?? $a->kind) ?></td>
-            <td class="num muted" data-label="Starting balance"><?= $signed($a->openingBalance) ?></td>
+            <td class="num muted" data-label="Starting balance"><?= $a->isOwed() ? $owedText($a->openingBalance) : $signed($a->openingBalance) ?></td>
             <td data-label="As of"><?= e($a->openingDate ?: 'the beginning') ?></td>
-            <td class="num" data-label="Balance now"><strong><?= $signed($balanceNow[$a->id] ?? 0.0) ?></strong></td>
+            <td class="num" data-label="Balance now"><strong><?= $a->isOwed() ? $owedText($balanceNow[$a->id] ?? 0.0) : $signed($balanceNow[$a->id] ?? 0.0) ?></strong></td>
             <td data-label="Status"><?= $a->archived ? 'Archived' : 'Active' ?></td>
             <td class="row-actions">
                 <a href="/cash?editAccount=<?= e($a->id) ?>#account-form">edit</a>
@@ -267,14 +290,14 @@ foreach ($balances as $b) {
     </div>
     <div class="row">
         <label>Starting balance ($)
-            <input type="number" step="0.01" name="openingBalance" value="<?= $editAccount ? e(number_format($editAccount->openingBalance, 2, '.', '')) : '0.00' ?>" inputmode="decimal">
+            <input type="number" step="0.01" name="openingBalance" value="<?= $editAccount ? e(number_format(($editAccount->isOwed() ? -1 : 1) * $editAccount->openingBalance, 2, '.', '')) : '0.00' ?>" inputmode="decimal">
         </label>
         <label>As of (start of this day)
             <?php // A seeded account that was never set up suggests today, like a new one. ?>
             <input type="date" name="openingDate" value="<?= $editAccount && ($editAccount->openingDate !== '' || abs($editAccount->openingBalance) >= 0.005) ? e($editAccount->openingDate) : date('Y-m-d') ?>">
         </label>
     </div>
-    <p class="muted small">The starting balance is what the account held at the start of that day; the current balance is worked out from it. Entries dated earlier are ignored for this account's balance; leave the date empty to count every entry.</p>
+    <p class="muted small">The starting balance is what the account held at the start of that day; the current balance is worked out from it. For an <strong>Owed to owner</strong> account, enter what the business owed you that day (e.g. 150 for $150); then record purchases you pay for yourself with that account, and pay yourself back with <em>Move money</em> into it. Entries dated earlier are ignored for this account's balance; leave the date empty to count every entry.</p>
     <?php if ($editAccount): ?>
         <label class="inline-checkbox"><input type="checkbox" name="archived" value="1"<?= $editAccount->archived ? ' checked' : '' ?>> Archived (hidden from new entries)</label>
     <?php endif; ?>

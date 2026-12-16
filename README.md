@@ -26,7 +26,10 @@ energy drinks. Hosted at **monster.warpstrand.com** (Caddy + PHP-FPM).
   between accounts, the owner's own money in/out, and **cash counts** (enter
   what is really there; the difference is recorded and the balance corrected)
   never touch profit. Per-account history and a monthly **cash-flow** table.
-  Tab charges move no cash until they are paid.
+  Tab charges move no cash until they are paid. An **Owed to owner** account
+  tracks money the business owes you (stock bought out of pocket): pay
+  expenses from it, repay yourself by moving money into it; it is kept out of
+  the cash total.
 - **Backups**: automatic daily and manual snapshots of the business data, with
   download, upload, restore and delete (admins only).
 - **Read-only JSON API** with a bearer token (see [API](#api)).

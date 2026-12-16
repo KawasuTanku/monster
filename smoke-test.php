@@ -800,6 +800,37 @@ assertHas($st->getList('cash_entries') === [] ? 'ok' : '', 'ok', 'v2 restore cle
 unset($st);
 foreach (glob($tmpDb . '*') ?: [] as $f) { @unlink($f); }
 
+// 17b) OWED TO OWNER: stock bought out of pocket is owed back; it is not cash.
+curl("$base/cash/accounts/save", $cookie, 'POST', ['csrf' => $csrfCash, 'id' => '', 'name' => 'Owed to me', 'kind' => 'owed',
+    'openingBalance' => '150', 'openingDate' => '2026-09-01']);
+$owedId = (string) $pdoCash->query("SELECT id FROM accounts WHERE name = 'Owed to me'")->fetchColumn();
+$owedOpen = (float) $pdoCash->query("SELECT openingBalance FROM accounts WHERE name = 'Owed to me'")->fetchColumn();
+assertHas($owedId !== '' && abs($owedOpen + 150) < 0.001 ? 'ok' : '', 'ok', 'owed account stores "business owes you 150" as -150');
+$txnPageO = curl("$base/transactions", $cookie);
+assertHas($txnPageO, 'value="' . $owedId . '"', 'owed account can pay for an expense');
+curl("$base/transactions/save", $cookie, 'POST', ['csrf' => $csrfC, 'id' => '', 'type' => 'expense', 'amount' => '60.00',
+    'date' => '2026-09-07', 'category' => 'Wholesale', 'note' => 'paid out of pocket', 'accountId' => $owedId]);
+assertHas(abs(cashApp()->cash->owedToOwner() - 210) < 0.001 ? 'ok' : '', 'ok', 'paying out of pocket raises what you are owed to 210');
+$repay = curl("$base/cash/transfer", $cookie, 'POST', ['csrf' => $csrfCash, 'accountId' => 'acct_cashbox', 'toAccountId' => $owedId,
+    'amount' => '20', 'date' => '2026-09-07']);
+assertHas($repay, 'Repaid you $20.00 from Cash box', 'moving money into the owed account reads as a repayment');
+assertHas(abs(cashApp()->cash->owedToOwner() - 190) < 0.001 && abs(cashBal('acct_cashbox') - 65) < 0.001 ? 'ok' : '', 'ok', 'repayment lowers what you are owed (190) and the cash box (65)');
+assertHas(abs(cashApp()->cash->totalCash() - 760) < 0.001 ? 'ok' : '', 'ok', 'total cash leaves the owed account out (65 + 465 + 230 = 760)');
+$cntOwed = curl("$base/cash/count", $cookie, 'POST', ['csrf' => $csrfCash, 'accountId' => $owedId, 'counted' => '0', 'date' => '2026-09-07']);
+assertHas($cntOwed, 'Pick a money account', 'an owed account cannot be counted');
+$ownOwed = curl("$base/cash/owner", $cookie, 'POST', ['csrf' => $csrfCash, 'direction' => 'in', 'accountId' => $owedId, 'amount' => '5', 'date' => '2026-09-07']);
+assertHas($ownOwed, 'Pick a money account', 'owner money in/out refuses the owed account');
+$flowOwed = cashApp()->cash->cashFlow(['from' => '2026-09-07', 'to' => '2026-09-07'])['totals'];
+assertHas(abs($flowOwed['expenses'] - 60) < 0.001 && abs($flowOwed['ownerIn'] - 60) < 0.001 && abs($flowOwed['ownerOut'] - 20) < 0.001 && abs($flowOwed['net'] + 20) < 0.001 ? 'ok' : '', 'ok',
+    'cash flow: out-of-pocket expense is funded by you (net 0); the repayment is -20');
+$cashOwedPage = curl("$base/cash", $cookie);
+assertHas($cashOwedPage, 'Business owes you', 'Cash page shows what the business owes you');
+assertHas($cashOwedPage, 'owes you $190.00', 'Accounts table shows the owed balance as owed to you');
+$owedLedger = curl("$base/cash?account=" . $owedId, $cookie);
+assertHas($owedLedger, 'Paid by you', 'owed history labels out-of-pocket purchases');
+assertHas($owedLedger, 'Repaid you from Cash box', 'owed history labels repayments');
+assertHas(curl("$base/dashboard", $cookie), 'Business owes you', 'dashboard shows what the business owes you');
+
 // 13) Member alice can log in and record a transaction.
 $jarA = tempnam(sys_get_temp_dir(), 'monster_alice_');
 $rA = curl("$base/login", $jarA, 'POST', ['user' => 'alice', 'pass' => 'alicepass1']);
@@ -953,7 +984,8 @@ assertHas($monApi, 'months', 'API /report/monthly returns months array');
 
 // Test /api/cash.
 $cashApi = json_decode(curl_with_token("$base/api/cash", $apiToken), true);
-assertHas(is_array($cashApi) && count($cashApi['accounts'] ?? []) === 3 && abs(($cashApi['total'] ?? 0) - 780) < 0.001 ? 'ok' : '', 'ok', 'API /api/cash returns 3 accounts and total 780');
+assertHas(is_array($cashApi) && count($cashApi['accounts'] ?? []) === 4 && abs(($cashApi['total'] ?? 0) - 760) < 0.001
+    && abs(($cashApi['owed_to_owner'] ?? 0) - 190) < 0.001 ? 'ok' : '', 'ok', 'API /api/cash returns 4 accounts, total 760 and 190 owed to owner');
 
 // Test /api/inventory/:id.
 $invItem = curl("$base/inventory", $cookie);

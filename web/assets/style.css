@@ -134,3 +134,4 @@ a.stat-link:hover, a.stat-link.selected { border-color: var(--accent); }
 .table tr.total td { font-weight: 700; border-top: 2px solid var(--border); }
 .table tr.opening td { color: var(--muted); }
 .restock-account { width: 7rem; margin-top: 0.25rem; padding: 0.3rem 0.4rem; font-size: 0.85rem; }
+.stat.owed { border-style: dashed; }
