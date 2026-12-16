@@ -9,6 +9,8 @@ declare(strict_types=1);
 /** @var array<string, \Monster\Account> $accountMap every account by id */
 /** @var list<string> $categoryList */
 /** @var string $stockCategory category for stock purchases */
+/** @var array<string, array{label: string, from: string, to: string}> $presets */
+/** @var string $activePreset */
 use function Monster\e;
 use function Monster\money;
 use function Monster\moneyClass;
@@ -60,7 +62,7 @@ use function Monster\accountSelect;
                 <select name="itemId" id="itemId">
                     <option value="">— none —</option>
                     <?php foreach ($items as $it): ?>
-                        <?php if ($it->discontinued && $it->qtyOnHand === 0) continue; ?>
+                        <?php if ($it->discontinued && $it->qtyOnHand === 0 && !($edit && $edit->itemId === $it->id)) continue; ?>
                         <option value="<?= e($it->id) ?>" data-price="<?= e(money($it->unitPrice)) ?>" data-cost="<?= e(money($it->unitCost)) ?>"<?= $edit && $edit->itemId === $it->id ? ' selected' : '' ?>><?= e(itemLabel($it)) ?> — $<?= e(money($it->unitPrice)) ?>/can</option>
                     <?php endforeach; ?>
                 </select>
@@ -69,7 +71,7 @@ use function Monster\accountSelect;
                 <input type="number" step="1" min="0" name="qty" id="qty" value="<?= $edit ? e((string) $edit->qty) : '1' ?>">
             </label>
         </div>
-        <p class="muted">Linking auto-fills the amount: a sale uses price × qty (and decrements stock), an expense uses cost × qty (and adds stock) — both in one entry.</p>
+        <p class="muted">Linking auto-fills the amount: a sale uses price × qty and takes the cans off stock; an expense uses cost × qty and adds them.<?= $edit ? ' Changing the item, quantity or type here updates stock to match.' : '' ?> Selling several drinks at once is quicker on <a href="/sell">Sell</a>.</p>
     </details>
     <div class="actions">
         <button type="submit"><?= $edit ? 'Save changes' : 'Add transaction' ?></button>
@@ -119,25 +121,53 @@ use function Monster\accountSelect;
 </script>
 
 <?php
-$base = '/transactions?' . http_build_query(array_filter([
-    'type' => $filters['type'] ?? 'all',
-    'category' => $filters['category'] ?? '',
-    'from' => $filters['from'] ?? '',
-    'to' => $filters['to'] ?? '',
-], static fn($v) => $v !== '' && $v !== 'all'));
+// Query string for the current filters, with overrides; '' and 'all' are dropped.
+$query = static function (array $over = []) use ($filters): string {
+    $p = array_merge([
+        'type' => $filters['type'], 'category' => $filters['category'],
+        'from' => $filters['from'], 'to' => $filters['to'], 'q' => $filters['q'],
+    ], $over);
+    return http_build_query(array_filter($p, static fn($v) => $v !== '' && $v !== 'all' && $v !== null));
+};
+$link = static fn(array $over = []): string => '/transactions' . (($q = $query($over)) !== '' ? '?' . $q : '');
+$filtered = $query() !== '';
 ?>
+<nav class="presets" aria-label="Date range">
+    <?php foreach ($presets as $key => $p): ?>
+        <a href="<?= e($link(['from' => $p['from'], 'to' => $p['to']])) ?>"<?= $activePreset === $key ? ' class="active" aria-current="true"' : '' ?>><?= e($p['label']) ?></a>
+    <?php endforeach; ?>
+</nav>
 <form method="get" action="/transactions" class="filter-bar">
-    <input type="text" name="q" value="<?= e($filters['q'] ?? '') ?>" placeholder="Search note or category…" aria-label="Search transactions">
-    <input type="hidden" name="type" value="<?= e($filters['type'] ?? 'all') ?>">
-    <input type="hidden" name="category" value="<?= e($filters['category'] ?? '') ?>">
-    <input type="hidden" name="from" value="<?= e($filters['from'] ?? '') ?>">
-    <input type="hidden" name="to" value="<?= e($filters['to'] ?? '') ?>">
-    <button type="submit">Search</button>
-    <?php if (($filters['q'] ?? '') !== ''): ?><a class="link" href="<?= e($base) ?>">Clear</a><?php endif; ?>
+    <label class="grow">Search
+        <input type="text" name="q" value="<?= e($filters['q']) ?>" placeholder="Note or category…">
+    </label>
+    <label>Type
+        <select name="type">
+            <option value="all"<?= $filters['type'] === 'all' ? ' selected' : '' ?>>All</option>
+            <option value="sale"<?= $filters['type'] === 'sale' ? ' selected' : '' ?>>Sales</option>
+            <option value="expense"<?= $filters['type'] === 'expense' ? ' selected' : '' ?>>Expenses</option>
+        </select>
+    </label>
+    <label>Category
+        <select name="category">
+            <option value="">All</option>
+            <?php foreach ($categoryList as $c): ?>
+                <option value="<?= e($c) ?>"<?= $filters['category'] === $c ? ' selected' : '' ?>><?= e($c) ?></option>
+            <?php endforeach; ?>
+        </select>
+    </label>
+    <label>From <input type="date" name="from" value="<?= e($filters['from']) ?>"></label>
+    <label>To <input type="date" name="to" value="<?= e($filters['to']) ?>"></label>
+    <button type="submit">Filter</button>
+    <span class="filter-links">
+        <?php if ($filtered): ?><a class="link" href="/transactions">Clear</a><?php endif; ?>
+        <a class="link" href="/report/export<?= $query() !== '' ? '?' . e($query()) : '' ?>">Export CSV</a>
+        <a class="link" href="/report<?= ($rq = $query(['q' => ''])) !== '' ? '?' . e($rq) : '' ?>">Report</a>
+    </span>
 </form>
 
 <?php if (empty($txns)): ?>
-    <p class="muted">No transactions recorded yet.</p>
+    <p class="muted"><?= $filtered ? 'Nothing matches these filters. <a href="/transactions">Show everything</a>' : 'No transactions recorded yet.' ?></p>
 <?php else: ?>
     <?php $itemMap = []; foreach ($items as $it) { $itemMap[$it->id] = $it; } ?>
     <table class="table">
@@ -168,21 +198,7 @@ $base = '/transactions?' . http_build_query(array_filter([
         <?php endforeach; ?>
         </tbody>
     </table>
-<?php
-// Pagination footer: build page links that preserve the current filters + search.
-$qs = static function (int $p) use ($filters): string {
-    $params = array_filter([
-        'type' => $filters['type'] ?? 'all',
-        'category' => $filters['category'] ?? '',
-        'from' => $filters['from'] ?? '',
-        'to' => $filters['to'] ?? '',
-        'q' => $filters['q'] ?? '',
-        'page' => $p > 1 ? $p : null,
-    ], static fn($v) => $v !== '' && $v !== null && $v !== 'all');
-    $q = http_build_query($params);
-    return $q === '' ? '/transactions' : '/transactions?' . $q;
-};
-?>
+<?php $qs = static fn(int $p): string => $link(['page' => $p > 1 ? $p : null]); ?>
 <div class="pager">
     <span class="muted"><?= e((string) $pager['total']) ?> entr<?= $pager['total'] === 1 ? 'y' : 'ies' ?><?= $pager['pages'] > 1 ? ' · page ' . $pager['page'] . ' of ' . $pager['pages'] : '' ?></span>
     <?php if ($pager['pages'] > 1): ?>

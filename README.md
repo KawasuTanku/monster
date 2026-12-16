@@ -7,10 +7,16 @@ energy drinks. Hosted at **monster.warpstrand.com** (Caddy + PHP-FPM).
 
 - **Login-protected, multi-user** (hashed passwords, session cookies), with
   **admin** and **member** roles. Everyone shares the same ledger.
+- **Sell** (`/sell`): tap the drinks sold, choose how they were paid (an
+  account or a customer's tab) and record the sale. Each drink becomes a
+  linked sale, so stock, best sellers and margin stay complete. A different
+  total (a deal or a discount) is split across the drinks.
 - Record **sales** (money in) and **expenses** (money out) with date, category
-  and note; search, paginate, edit, duplicate and delete entries.
-- **Dashboard**: revenue / expenses / net profit, money owed on tabs, stock
-  value and low-stock warnings.
+  and note; filter by date preset, type, category or text; edit, duplicate
+  and delete entries. Editing a linked entry's item, quantity or type updates
+  stock to match.
+- **Dashboard**: this month so far against the same days last month, money on
+  hand, who owes you, what needs reordering and recent activity.
 - **Report**: date presets (this month, last month, last 3 months, this year,
   last year, all time) or a custom range, filtered by type and category.
   Summary cards follow the filters and compare with the previous period
@@ -25,9 +31,10 @@ energy drinks. Hosted at **monster.warpstrand.com** (Caddy + PHP-FPM).
 - **Inventory** per can: stock levels, unit cost (weighted average across
   restocks), unit price, per-item profit, and a **discontinued** flag.
   Sales and expenses can be linked to an item to move stock automatically.
-- **Reorder report** (`/report/reorder`): items to restock, based on a manual
-  threshold or on recent **sales velocity** (safety / coverage / lookback days
-  set in Settings).
+  **count** corrects what's on the shelf without recording a sale.
+- **Needs reorder** (Inventory → Needs reorder): items to restock, based on a
+  manual threshold or on recent **sales velocity** (safety / coverage /
+  lookback days set in Settings).
 - **Tabs**: customers who pay later; charges, payments and running balance.
 - **Accounting** (`/accounting`): money accounts (Cash box, Bank, Venmo by default) with
   opening balances, so you see how much money you have and where. Sales,

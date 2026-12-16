@@ -174,27 +174,31 @@ $searchHit = curl("$base/transactions?q=" . urlencode('farmer'), $cookie);
 assertHas($searchHit, 'farmer market', 'search finds matching note');
 assertMissing($searchHit, 'cases', 'search excludes non-matching note');
 $searchMiss = curl("$base/transactions?q=" . urlencode('zzzznomatch'), $cookie);
-assertHas($searchMiss, 'No transactions recorded yet', 'empty search result shows empty state');
+assertHas($searchMiss, 'Nothing matches these filters', 'empty search result shows empty state');
 
 // 5) Dashboard shows correct net ($250.00 - $90.50 = $159.50).
+// The dashboard is about this month; the August entries show in the all-time line.
 $dash = curl("$base/dashboard", $cookie);
-assertHas($dash, '$250.00', 'dashboard shows revenue 250.00');
-assertHas($dash, '$90.50', 'dashboard shows expenses 90.50');
-assertHas($dash, '$159.50', 'dashboard shows net 159.50');
+assertHas($dash, date('F') . ' so far', 'dashboard leads with this month so far');
+assertHas($dash, 'all time: <span class="pos">$159.50</span>', 'dashboard shows all-time profit 159.50');
+assertHas($dash, 'Record a sale', 'dashboard offers a quick sale');
+assertMissing($dash, 'By category', 'the all-time category table is gone from the dashboard');
+assertHas($dash, 'farmer market', 'dashboard lists recent activity');
 
-// 6) Report page lists both entries.
+// 6) The report links to its entries on Transactions, with the same filters.
 $rep = curl("$base/report", $cookie);
-assertHas($rep, 'farmer market', 'report lists sale note');
-assertHas($rep, 'cases', 'report lists expense note');
-assertHas($rep, '2', 'report transaction count');
+assertHas($rep, 'View these 2 entries in Transactions', 'report links to its 2 entries');
+assertMissing($rep, 'All entries', 'the report no longer repeats the entry list');
+assertHas(curl("$base/report?type=expense&from=2026-08-01", $cookie), 'href="/transactions?type=expense&amp;from=2026-08-01"', 'the entries link keeps the filters');
 
-// 6a) REGRESSION: report filtering by type + date range works.
-$repExp = curl("$base/report?type=expense", $cookie);
+// 6a) REGRESSION: filtering by type + date range works (on Transactions now).
+$repExp = curl("$base/transactions?type=expense", $cookie);
 assertHas($repExp, 'cases', 'expense filter keeps expense');
 assertMissing($repExp, 'farmer market', 'expense filter drops sale');
-$repRange = curl("$base/report?from=2026-08-11&to=2026-08-13", $cookie);
+$repRange = curl("$base/transactions?from=2026-08-11&to=2026-08-13", $cookie);
 assertHas($repRange, 'cases', 'date range keeps 08-12 expense');
 assertMissing($repRange, 'farmer market', 'date range drops 08-10 sale');
+assertHas(curl("$base/transactions", $cookie), 'class="presets"', 'transactions offers the date presets');
 
 // 6b) REGRESSION: CSV export returns a parseable CSV with the right rows.
 $csvAll = curl("$base/report/export", $cookie);
@@ -247,6 +251,9 @@ assertHas($pp('2026-08-11', '2026-08-13', '2026-12-16'), '2026-08-08..2026-08-10
 assertHas($pp('2026-09-01', '2026-09-30', '2026-12-16'), '2026-08-01..2026-08-31', 'a finished 30-day month compares with all of a 31-day month');
 assertHas($pp('2026-10-01', '2026-12-31', '2026-12-16'), '2026-07-01..2026-09-15', 'last 3 months so far compares with the same number of days before');
 assertHas(\Monster\Report::previousPeriod('', '', '2026-12-16') === null ? 'ok' : '', 'ok', 'all time has no comparison');
+assertHas(\Monster\changeNote(110, 100, true), '▲ 10%</span> · was $100.00', 'a change is shown as a percentage');
+assertHas(\Monster\changeNote(-44.25, -2.25, true), '▼ $42.00</span>', 'a change from a tiny or negative amount is shown in dollars');
+assertHas(\Monster\changeNote(80, 100, false), '<span class="pos">▼ 20%', 'lower expenses are shown as good');
 
 // 7) Persistence: re-read the store directly to confirm it is on disk.
 $sqliteFile = $root . '/data/db.sqlite';
@@ -306,9 +313,17 @@ $rBold = curl("$base/login", $jarBold, 'POST', ['user' => 'bob', 'pass' => 'bobp
 assertHas($rBold, 'Invalid credentials', 'bob old password rejected after reset');
 @unlink($jarBold);
 
-// 12b) REGRESSION: admin's dashboard must show the Users nav link (isAdmin injected).
+// 12b) The menu is shorter: Users, Backups and Reorder moved; Sell is in.
 $dashAdmin = curl("$base/dashboard", $cookie);
-assertHas($dashAdmin, 'href="/users"', 'dashboard shows Users nav link for admin');
+assertHas($dashAdmin, '<a href="/sell">Sell</a>', 'the menu has Sell');
+assertMissing($dashAdmin, '<a href="/users">Users</a>', 'Users left the top menu');
+assertMissing($dashAdmin, '<a href="/report/reorder">', 'Reorder left the top menu');
+assertHas($dashAdmin, 'class="topbar-settings" href="/settings"', 'phones get a settings button in the header');
+assertHas(substr_count($dashAdmin, 'data-route=') === 6 ? 'ok' : '', 'ok', 'the phone tab bar has 6 items');
+$settingsLinks = curl("$base/settings", $cookie);
+assertHas($settingsLinks, 'href="/users"', 'Settings links to Users for an admin');
+assertHas($settingsLinks, 'href="/backup"', 'Settings links to Backups for an admin');
+assertHas($settingsLinks, 'action="/logout"', 'Settings has Log out (for phones)');
 
 // 12c) REGRESSION: clicking an edit link must open the edit form, not a login page.
 // Grab a transaction id from the transactions page, then hit its edit URL.
@@ -498,14 +513,17 @@ $invId = $mi[1] ?? '';
 // Drop below threshold via -1 adjust, expect low-stock flag.
 curl("$base/inventory/adjust", $cookie, 'POST', ['csrf' => $csrfInv, 'id' => $invId, 'delta' => '-1']);
 $invLow = curl("$base/inventory", $cookie);
-assertHas($invLow, 'Low stock', 'low-stock stat increments when qty drops below reorderAt');
+assertHas($invLow, 'Needs reorder (1)', 'needs-reorder count rises when qty drops below reorderAt');
+assertMissing($invLow, 'One or more items are low in stock', 'the low-stock banner is gone from every page');
+assertMissing($invLow, 'title="Sell one"', 'the −1 button is gone');
+assertHas($invLow, 'href="/sell?item=', 'inventory rows link to Sell');
 
 // 12f) Restock 12 cans -> stock rises and a COGS expense (12 x $14 = $168) is logged.
 curl("$base/inventory/restock", $cookie, 'POST', ['csrf' => $csrfInv, 'id' => $invId, 'qty' => '12']);
 $invRestock = curl("$base/inventory", $cookie);
 assertHas($invRestock, '$196.00', 'stock value = 14 x 14 = 196 after restock of 12');
 $repRestock = curl("$base/report", $cookie);
-assertHas($repRestock, 'Restock 12', 'restock auto-logged a COGS expense (note mentions Restock 12)');
+assertHas(curl("$base/transactions", $cookie), 'Restock 12', 'restock auto-logged a COGS expense (note mentions Restock 12)');
 assertHas($repRestock, '$168.00', 'restock COGS = 12 x 14 = 168 logged');
 
 // 12g) Linked sale of 2 cans -> revenue logged and stock decremented by 2.
@@ -531,7 +549,7 @@ curl("$base/transactions/save", $cookie, 'POST', [
 $invExp = curl("$base/inventory", $cookie);
 assertHas($invExp, '$308.00', 'stock value = 22 x 14 = 308 after linked expense of 10');
 $repExp = curl("$base/report", $cookie);
-assertHas($repExp, 'linked restock', 'linked expense appears in report');
+assertHas(curl("$base/transactions", $cookie), 'linked restock', 'linked expense appears in transactions');
 assertHas($repExp, '$140.00', 'linked expense amount = 10 x 14 = 140 logged');
 
 // Delete the linked expense -> stock should drop back by 10 (22 -> 12).
@@ -607,7 +625,10 @@ $invDis2 = curl("$base/inventory", $cookie);
 assertHas($invDis2, '(discontinued)', 'discontinued item flagged in inventory');
 // Reorder report should exclude discontinued items.
 $reorderPage = curl("$base/report/reorder", $cookie);
+assertHas($reorderPage, 'aria-current="true">Needs reorder', 'the old reorder page opens Inventory\'s reorder view');
 assertMissing($reorderPage, 'ED-DIS', 'discontinued item excluded from reorder report');
+assertHas($reorderPage, '(ED-VEL)', 'the reorder view lists the velocity item');
+assertMissing($reorderPage, 'id="inv-form"', 'the reorder view hides the add-item form');
 
 // 15) GLOBAL DEFAULTS: save restock defaults and verify they persist.
 $settingsPage = curl("$base/settings", $cookie);
@@ -843,6 +864,71 @@ assertHas($owedLedger, 'Paid by you', 'owed history labels out-of-pocket purchas
 assertHas($owedLedger, 'Repaid you from Cash box', 'owed history labels repayments');
 assertHas(curl("$base/dashboard", $cookie), 'Business owes you', 'dashboard shows what the business owes you');
 
+// 17b) QUICK SALE: several drinks at once, into an account or onto a tab.
+$invQty = static function (string $id) use ($pdoCash): int {
+    $st = $pdoCash->prepare('SELECT qtyOnHand FROM inventory WHERE id = ?'); $st->execute([$id]); return (int) $st->fetchColumn();
+};
+$sellPage = curl("$base/sell?item=$invId2", $cookie);
+assertHas($sellPage, '<h1>Sell</h1>', 'the quick-sale page opens');
+assertHas($sellPage, 'name="qty[' . $invId2 . ']" min="0" step="1" value="1"', 'a sell link from Inventory starts with one of that drink');
+assertHas($sellPage, 'Kawasu', 'a sale can go on a customer\'s tab');
+$csrfSell = csrfOf($sellPage);
+$before2 = $invQty($invId2);
+curl("$base/inventory/save", $cookie, 'POST', ['csrf' => csrfOf(curl("$base/inventory", $cookie)), 'id' => '', 'name' => 'Mango', 'variant' => 'Loco',
+    'sku' => 'ED-MNG', 'qtyOnHand' => '10', 'unitCost' => '1.50', 'unitPrice' => '3.00', 'reorderAt' => '0', 'supplier' => '']);
+$mangoId = (string) $pdoCash->query("SELECT id FROM inventory WHERE sku = 'ED-MNG'")->fetchColumn();
+$cashBefore = cashApp()->cash->balance(cashApp()->accounts->find('acct_cashbox'));
+$sold = curl("$base/sell/record", $cookie, 'POST', ['csrf' => $csrfSell, 'qty' => [$invId2 => '1', $mangoId => '3'], 'payTo' => 'acct:acct_cashbox', 'total' => '', 'note' => 'market day']);
+assertHas($sold, 'Sold 4 cans for $', 'a quick sale of 4 cans is recorded');
+assertHas($invQty($mangoId) === 7 && $invQty($invId2) === $before2 - 1 ? 'ok' : '', 'ok', 'stock drops for each drink (Mango 10 → 7)');
+$mangoSale = $pdoCash->query("SELECT amount, itemId, qty, accountId, category, note FROM transactions WHERE itemId = " . $pdoCash->quote($mangoId))->fetch(\PDO::FETCH_ASSOC);
+assertHas(abs((float) $mangoSale['amount'] - 9.0) < 0.001 && (float) $mangoSale['qty'] === 3.0 && $mangoSale['accountId'] === 'acct_cashbox' && $mangoSale['category'] === 'Retail' && $mangoSale['note'] === 'market day' ? 'ok' : '', 'ok', 'each drink is its own linked sale at list price (3 × $3.00) into the Cash box');
+assertHas(abs(cashApp()->cash->balance(cashApp()->accounts->find('acct_cashbox')) - $cashBefore - (9.0 + 24.0)) < 0.001 ? 'ok' : '', 'ok', 'the Cash box rises by the sale');
+// A deal: 2 Mango for $5 instead of $6.
+curl("$base/sell/record", $cookie, 'POST', ['csrf' => $csrfSell, 'qty' => [$mangoId => '2'], 'payTo' => 'acct:acct_cashbox', 'total' => '5']);
+$deal = (float) $pdoCash->query("SELECT amount FROM transactions WHERE itemId = " . $pdoCash->quote($mangoId) . " ORDER BY createdAt DESC, rowid DESC LIMIT 1")->fetchColumn();
+assertHas(abs($deal - 5.0) < 0.001 ? 'ok' : '', 'ok', 'a different total is charged ($5 deal)');
+// Mixed deal: the total is split by list price and adds up exactly.
+curl("$base/sell/record", $cookie, 'POST', ['csrf' => $csrfSell, 'qty' => [$mangoId => '1', $invId2 => '1'], 'payTo' => 'acct:acct_cashbox', 'total' => '20']);
+$split = $pdoCash->query("SELECT SUM(amount) FROM (SELECT amount FROM transactions WHERE type = 'sale' ORDER BY createdAt DESC, rowid DESC LIMIT 2)")->fetchColumn();
+assertHas(abs((float) $split - 20.0) < 0.001 ? 'ok' : '', 'ok', 'a total over several drinks is split and adds up ($20)');
+// On a tab: no account, the customer's balance rises.
+$tabBefore = cashApp()->customers->find($custId)?->balance(cashApp()->tabs, cashApp()->txns) ?? 0;
+curl("$base/sell/record", $cookie, 'POST', ['csrf' => $csrfSell, 'qty' => [$mangoId => '1'], 'payTo' => 'tab:' . $custId]);
+$tabAfter = cashApp()->customers->find($custId)?->balance(cashApp()->tabs, cashApp()->txns) ?? 0;
+assertHas(abs($tabAfter - $tabBefore - 3.0) < 0.001 ? 'ok' : '', 'ok', 'a sale on a tab adds to what the customer owes');
+assertHas(curl("$base/sell", $cookie), 'value="tab:' . $custId . '" selected', 'the next sale defaults to how the last was paid');
+$none = curl("$base/sell/record", $cookie, 'POST', ['csrf' => $csrfSell, 'qty' => [$mangoId => '0'], 'payTo' => 'acct:acct_cashbox']);
+assertHas($none, 'Pick at least one drink', 'a sale with no drinks is refused');
+$badCsrf = curl("$base/sell/record", $cookie, 'POST', ['csrf' => 'nope', 'qty' => [$mangoId => '1'], 'payTo' => 'acct:acct_cashbox']);
+assertHas($badCsrf, 'nothing was saved', 'a sale with a stale form is refused');
+assertHas($invQty($mangoId) === 3 ? 'ok' : '', 'ok', 'refused sales leave stock alone (Mango 3)');
+
+// 17c) EDITING a linked transaction keeps stock in step.
+$mangoTx = (string) $pdoCash->query("SELECT id FROM transactions WHERE itemId = " . $pdoCash->quote($mangoId) . " AND note = 'market day'")->fetchColumn();
+$editTx = static fn(array $over) => curl("$base/transactions/save", $cookie, 'POST', $over + ['csrf' => $csrfC, 'id' => $mangoTx, 'type' => 'sale', 'amount' => '9.00',
+    'date' => date('Y-m-d'), 'category' => 'Retail', 'note' => 'market day', 'accountId' => 'acct_cashbox', 'itemId' => $mangoId, 'qty' => '3']);
+$editTx(['qty' => '5', 'amount' => '15.00']);
+assertHas($invQty($mangoId) === 1 ? 'ok' : '', 'ok', 'raising a sale from 3 to 5 cans takes 2 more off (3 → 1)');
+$editTx(['qty' => '2', 'amount' => '6.00']);
+assertHas($invQty($mangoId) === 4 ? 'ok' : '', 'ok', 'lowering it to 2 cans puts 3 back (1 → 4)');
+$v2Before = $invQty($invId2);
+$editTx(['itemId' => $invId2, 'qty' => '2']);
+assertHas($invQty($mangoId) === 6 && $invQty($invId2) === $v2Before - 2 ? 'ok' : '', 'ok', 'switching the drink returns the Mango and takes the other');
+$editTx(['itemId' => '', 'qty' => '1']);
+assertHas($invQty($invId2) === $v2Before ? 'ok' : '', 'ok', 'unlinking the sale returns its cans');
+$editTx(['itemId' => $mangoId, 'qty' => '2', 'note' => 'market day (fixed)']);
+$editTx(['itemId' => $mangoId, 'qty' => '2', 'note' => 'market day (fixed again)']);
+assertHas($invQty($mangoId) === 4 ? 'ok' : '', 'ok', 'editing only the note leaves stock alone');
+assertHas(curl("$base/transactions?edit=$mangoTx", $cookie), 'updates stock to match', 'the edit form says stock follows');
+
+// 17d) COUNT: correct what is on the shelf without recording a sale.
+$salesBefore = (int) $pdoCash->query("SELECT COUNT(*) FROM transactions")->fetchColumn();
+$counted = curl("$base/inventory/adjust", $cookie, 'POST', ['csrf' => $csrfSell, 'id' => $mangoId, 'set' => '9']);
+assertHas($counted, 'corrected: 4 → 9. No sale or expense was recorded.', 'a count sets the number on hand');
+assertHas($invQty($mangoId) === 9 && (int) $pdoCash->query("SELECT COUNT(*) FROM transactions")->fetchColumn() === $salesBefore ? 'ok' : '', 'ok', 'a count records no transaction');
+assertHas(curl("$base/inventory", $cookie), 'name="set"', 'inventory rows offer a count correction');
+
 // 18) CATEGORY MANAGEMENT: matching, rename, merge, remove (with a backup first).
 $setC = curl("$base/settings", $cookie);
 $csrfSet = csrfOf($setC);
@@ -904,8 +990,11 @@ curl("$base/transactions/save", $jarA, 'POST', [
     'csrf' => $csrfA, 'id' => '', 'type' => 'sale', 'amount' => '10.00',
     'date' => '2026-08-15', 'category' => 'Retail', 'note' => 'alice sale',
 ]);
-$repA = curl("$base/report", $jarA);
-assertHas($repA, 'alice sale', 'member alice transaction visible on report');
+$repA = curl("$base/transactions", $jarA);
+assertHas($repA, 'alice sale', 'member alice transaction visible on transactions');
+$setA = curl("$base/settings", $jarA);
+assertMissing($setA, 'href="/users"', 'a member is not offered Users');
+assertHas($setA, 'href="/tabs"', 'a member reaches Tabs from Settings');
 
 // 14) Member alice is blocked from /users (admin-only).
 $rBlock = curl("$base/users", $jarA);

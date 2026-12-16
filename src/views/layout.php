@@ -43,14 +43,12 @@ use function Monster\csrfToken;
     <?php if ($user !== null): ?>
         <nav class="nav">
             <a href="/dashboard">Dashboard</a>
+            <a href="/sell">Sell</a>
             <a href="/transactions">Transactions</a>
-            <a href="/accounting">Accounting</a>
             <a href="/tabs">Tabs</a>
-            <a href="/report">Report</a>
+            <a href="/accounting">Accounting</a>
             <a href="/inventory">Inventory</a>
-            <a href="/report/reorder">Reorder</a>
-            <?php if (!empty($isAdmin)): ?><a href="/users">Users</a><?php endif; ?>
-            <?php if (!empty($isAdmin)): ?><a href="/backup">Backups</a><?php endif; ?>
+            <a href="/report">Report</a>
             <a href="/settings">Settings</a>
             <span class="user"><?= e($user) ?></span>
             <form method="post" action="/logout" class="logout">
@@ -58,12 +56,19 @@ use function Monster\csrfToken;
                 <button type="submit">Log out</button>
             </form>
         </nav>
+        <a class="topbar-settings" href="/settings" aria-label="Settings, tabs and more">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
+        </a>
     <?php endif; ?>
 </header>
 <nav class="tabbar">
     <a href="/dashboard" data-route="dashboard">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
         Home
+    </a>
+    <a href="/sell" data-route="sell">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
+        Sell
     </a>
     <a href="/transactions" data-route="transactions">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 1 0 0 7h5a3.5 3.5 0 1 1 0 7H6"/></svg>
@@ -72,10 +77,6 @@ use function Monster\csrfToken;
     <a href="/accounting" data-route="accounting">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/></svg>
         Accounting
-    </a>
-    <a href="/tabs" data-route="tabs">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12V7a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h11M16 12h6M19 15h-3"/></svg>
-        Tabs
     </a>
     <a href="/inventory" data-route="inventory">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
@@ -89,9 +90,6 @@ use function Monster\csrfToken;
 <main class="container">
     <?php if (($flash = \Monster\takeFlash()) !== null): ?>
         <div class="flash"><?= e($flash) ?></div>
-    <?php endif; ?>
-    <?php if (($lowNotice = \Monster\lowStockNotice()) !== null): ?>
-        <div class="flash notice-low"><?= e($lowNotice) ?></div>
     <?php endif; ?>
     <?= $body ?>
 </main>

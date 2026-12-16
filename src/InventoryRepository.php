@@ -12,7 +12,7 @@ final class InventoryRepository
     private const KEY = 'inventory';
 
     /** Cache of all() for the lifetime of this request. totalStockValue(),
-     *  lowStock(), and the /inventory + /transactions views each call all();
+     *  the /inventory + /transactions views each call all();
      *  this collapses them into one load per request. */
     private ?array $allCache = null;
 
@@ -64,12 +64,6 @@ final class InventoryRepository
     public function clearCache(): void
     {
         $this->allCache = null;
-    }
-
-    /** Items at or below their reorder threshold. @return list<InventoryItem> */
-    public function lowStock(): array
-    {
-        return array_values(array_filter($this->all(), static fn(InventoryItem $i): bool => !$i->discontinued && $i->isLow()));
     }
 
     /** Total capital tied up across all on-hand stock. */

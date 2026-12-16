@@ -22,6 +22,8 @@ final class App
     public CashEntryRepository $cashEntries;
     public CashBook $cash;
     public Categories $categories;
+    public Restock $restock;
+    public Stock $stock;
     public Backup $backup;
 
     public function __construct(string $baseDir)
@@ -40,6 +42,8 @@ final class App
         $this->cashEntries = new CashEntryRepository($this->storage);
         $this->cash = new CashBook($this->accounts, $this->txns, $this->tabs, $this->cashEntries);
         $this->categories = new Categories($this->storage, $this->txns);
+        $this->restock = new Restock($this->storage, $this->inv, $this->txns);
+        $this->stock = new Stock($this->inv);
         $this->backup = new Backup($this->storage);
     }
 }

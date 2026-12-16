@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Sell** (`/sell`): a quick-sale screen. Tap the drinks, pick Cash box,
+  Bank, Venmo or a customer's tab, and record; each drink is a linked sale
+  that takes its cans off stock. A different total is split across the
+  drinks. The next sale defaults to how the last one was paid.
+- **Dashboard** about today: this month so far against the same days last
+  month, money on hand, who owes you, what to reorder, recent activity.
+- Transactions gets the Report's date presets and type / category / date
+  filters; the Report links to its entries there instead of repeating them.
 - **Report overhaul**: date presets; summary cards compared with the previous
   period; product margin (item-linked sales vs each can's average cost) in
   place of ROI; month-by-month revenue / expenses / profit chart with hover,
@@ -50,10 +58,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `MONSTER_DEV_PORT`.
 
 ### Removed
+- The **−1 / +1** stock buttons, which changed stock without recording a
+  sale. Use **Sell** to sell and **count** to correct the number on hand.
+- The low-stock banner on every page (the Dashboard and Inventory show it).
+- The separate Reorder page: it is Inventory's **Needs reorder** view now, and
+  `/report/reorder` redirects there.
 - **Budgets**: the budget editor, the report's budget-vs-actual section and
   budgets in backups. Restoring an older backup that has budgets still works.
 
 ### Changed
+- Shorter menu: Dashboard, Sell, Transactions, Tabs, Accounting, Inventory,
+  Report, Settings. Users and Backups are linked from Settings. Phones get
+  Sell in the tab bar (Tabs moves to the Dashboard and Settings) and a
+  Settings button in the header, so Settings and Log out are reachable there.
+- Changes against the previous period are shown in dollars when a percentage
+  would mislead (from a tiny or negative amount).
+- Links use a readable blue on the dark background.
+- Code: `web/index.php` is split into route files under `src/web/routes/`;
+  the restock settings and reorder rules live in one `Restock` service and
+  every stock change from a linked entry goes through `Stock`.
 - **Hosting moved** from FrankenPHP to Caddy + PHP-FPM 8.3 (pool user
   `www-data`) at monster.warpstrand.com, with a public TLS certificate that
   Caddy obtains and renews via the ACME DNS challenge (Porkbun). `deploy-caddyfile.example` now shows that setup.
@@ -83,6 +106,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CSRF check on logout; CSRF token rotated on login.
 
 ### Fixed
+- Editing a linked transaction ignored changes to its item and quantity, so
+  stock drifted from sales. Edits now move stock to match.
+- The low-stock count ignored sales velocity while the reorder list used it;
+  both use the same rule now, and `/api/inventory/low` leaves out
+  discontinued items like the app does.
 - Report summary cards ignored the type and date filters (always all-time),
   and the ROI card's markup had a stray `>`.
 - Saving a transaction with an expired session crashed the page; it now says

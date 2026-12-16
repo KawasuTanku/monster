@@ -10,9 +10,22 @@ use function Monster\money;
 use function Monster\csrfToken;
 ?><h1>Settings</h1>
 
+<nav class="card more-links" aria-label="More pages">
+    <a href="/tabs"><strong>Tabs</strong><span class="muted">Customers who owe you</span></a>
+    <?php if ($isAdmin): ?>
+    <a href="/users"><strong>Users</strong><span class="muted">Who can sign in</span></a>
+    <a href="/backup"><strong>Backups</strong><span class="muted">Download or restore your data</span></a>
+    <a href="#categories"><strong>Categories</strong><span class="muted">Add, rename or merge</span></a>
+    <?php endif; ?>
+</nav>
+
 <section class="card">
     <h2>Account</h2>
     <p class="muted">Signed in as <strong><?= e($user) ?></strong>.</p>
+    <form method="post" action="/logout" class="signout">
+        <input type="hidden" name="csrf" value="<?= csrfToken() ?>">
+        <button type="submit" class="btn">Log out</button>
+    </form>
     <form method="post" action="/settings/password" class="form">
         <input type="hidden" name="csrf" value="<?= csrfToken() ?>">
         <label>New password
@@ -22,16 +35,7 @@ use function Monster\csrfToken;
     </form>
 </section>
 
-<?php if ($configured && $isAdmin): ?>
-<section class="card danger-zone">
-    <h2>Data</h2>
-    <p class="muted">Storage file: <code><?= e($GLOBALS['app']->storage->path()) ?></code></p>
-    <form method="post" action="/settings/reset" class="form" onsubmit="return confirm('Delete ALL transactions? This cannot be undone.');">
-        <input type="hidden" name="csrf" value="<?= csrfToken() ?>">
-        <button type="submit" class="danger">Delete all transactions</button>
-    </form>
-</section>
-<?php endif; ?>
+
 
 <?php if ($isAdmin): ?>
 <section class="card" id="categories">
@@ -124,6 +128,17 @@ use function Monster\csrfToken;
     <form method="post" action="/settings/api-token/regenerate" class="form">
         <input type="hidden" name="csrf" value="<?= csrfToken() ?>">
         <div class="actions"><button type="submit">Regenerate token</button></div>
+    </form>
+</section>
+<?php endif; ?>
+
+<?php if ($configured && $isAdmin): ?>
+<section class="card danger-zone">
+    <h2>Data</h2>
+    <p class="muted">Storage file: <code><?= e($GLOBALS['app']->storage->path()) ?></code></p>
+    <form method="post" action="/settings/reset" class="form" onsubmit="return confirm('Delete ALL transactions? This cannot be undone.');">
+        <input type="hidden" name="csrf" value="<?= csrfToken() ?>">
+        <button type="submit" class="danger">Delete all transactions</button>
     </form>
 </section>
 <?php endif; ?>

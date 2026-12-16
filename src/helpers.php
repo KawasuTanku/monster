@@ -86,26 +86,6 @@ function setFlash(string $msg): void
 }
 
 /**
- * Persistent low-stock notice. Unlike setFlash() this is NOT stored in the
- * session — it is recomputed from live inventory on every page load, so it
- * stays visible until the low stock is actually restocked, then disappears on
- * its own. Returns the notice string when one or more items are low, else null.
- */
-function lowStockNotice(): ?string
-{
-    $app = $GLOBALS['app'] ?? null;
-    if ($app === null || !isset($app->inv)) {
-        return null;
-    }
-    $low = $app->inv->lowStock();
-    $count = count($low);
-    if ($count === 0) {
-        return null;
-    }
-    return 'One or more items are low in stock.';
-}
-
-/**
  * Human-readable label for an inventory item, e.g. "Original 12-pack (ED-ORG)".
  * @param \Monster\InventoryItem|null $item
  */
@@ -271,4 +251,24 @@ function accountSelect(array $accounts, string $selected = '', bool $allowNone =
         $html .= '<option value="' . e($current->id) . '" selected>' . e($current->name) . ' (archived)</option>';
     }
     return $html . '</select>';
+}
+
+/**
+ * "▲ 14% · was $720.00" as HTML, comparing a figure with the previous period.
+ * The arrow gives the direction; the colour says whether that is good.
+ */
+function changeNote(float $cur, float $was, bool $upIsGood): string
+{
+    $was_ = e(Charts::signed($was));
+    if (abs($cur - $was) < 0.005) {
+        return 'No change · was ' . $was_;
+    }
+    $up = $cur > $was;
+    $cls = $up === $upIsGood ? 'pos' : 'neg';
+    // A percentage only means something against a positive amount: from -$2
+    // to -$44 is not "1,867% down". Otherwise give the change in dollars.
+    $change = $was >= 1 && $cur >= 0
+        ? number_format(abs($cur - $was) / abs($was) * 100, 0) . '%'
+        : (abs($was) < 0.005 ? 'new' : '$' . money(abs($cur - $was)));
+    return '<span class="' . $cls . '">' . ($up ? '▲ ' : '▼ ') . $change . '</span> · was ' . $was_;
 }

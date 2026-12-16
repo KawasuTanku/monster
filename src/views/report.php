@@ -10,13 +10,11 @@ declare(strict_types=1);
 /** @var list<array{id: string, label: string, units: float, sales: int, revenue: float, cost: float, profit: float, marginPct: ?float}> $products */
 /** @var list<array{category: string, amount: float, count: int, sharePct: float}> $expenseCats */
 /** @var list<string> $categories */
-/** @var list<\Monster\Transaction> $txns */
-/** @var list<\Monster\InventoryItem> $items */
+/** @var int $entryCount entries matching the filters */
 use Monster\Charts;
 use function Monster\e;
 use function Monster\money;
 use function Monster\moneyClass;
-use function Monster\itemLabel;
 use function Monster\roiChartSvg;
 
 $query = static fn(array $over = []): string => http_build_query(array_filter(
@@ -25,16 +23,7 @@ $query = static fn(array $over = []): string => http_build_query(array_filter(
 ));
 $signed = static fn(float $v): string => Charts::signed($v);
 
-/** "▲ 14% · was $720.00"; arrow and colour say whether the change is good. */
-$delta = static function (float $cur, float $was, bool $upIsGood) use ($signed): string {
-    if (abs($cur - $was) < 0.005) {
-        return 'No change · was ' . e($signed($was));
-    }
-    $up = $cur > $was;
-    $cls = $up === $upIsGood ? 'pos' : 'neg';
-    $pct = abs($was) >= 0.005 ? number_format(abs($cur - $was) / abs($was) * 100, 0) . '%' : 'new';
-    return '<span class="' . $cls . '">' . ($up ? '▲ ' : '▼ ') . $pct . '</span> · was ' . e($signed($was));
-};
+$delta = static fn(float $cur, float $was, bool $upIsGood): string => \Monster\changeNote($cur, $was, $upIsGood);
 $unitsText = static fn(float $u): string => rtrim(rtrim(number_format($u, 2, '.', ','), '0'), '.') . ' can' . (abs($u - 1) < 1e-9 ? '' : 's');
 ?>
 <h1>Report</h1>
@@ -64,9 +53,11 @@ $unitsText = static fn(float $u): string => rtrim(rtrim(number_format($u, 2, '.'
     <label>From <input type="date" name="from" value="<?= e($filters['from']) ?>"></label>
     <label>To <input type="date" name="to" value="<?= e($filters['to']) ?>"></label>
     <button type="submit">Filter</button>
-    <a class="link" href="/report">Clear</a>
-    <a class="link" href="/report/export?<?= e($query()) ?>">Export CSV</a>
-    <a class="link" href="/report/export-pdf?<?= e($query()) ?>">Export PDF</a>
+    <span class="filter-links">
+        <a class="link" href="/report">Clear</a>
+        <a class="link" href="/report/export?<?= e($query()) ?>">Export CSV</a>
+        <a class="link" href="/report/export-pdf?<?= e($query()) ?>">Export PDF</a>
+    </span>
 </form>
 
 <section class="cards">
@@ -204,23 +195,10 @@ $unitsText = static fn(float $u): string => rtrim(rtrim(number_format($u, 2, '.'
     </div>
 <?php endif; ?>
 
-<?php if ($txns !== []): ?>
-    <?php $itemMap = []; foreach ($items as $it) { $itemMap[$it->id] = $it; } ?>
-    <h2>All entries <span class="muted small">(<?= count($txns) ?>)</span></h2>
-    <table class="table">
-        <thead><tr><th>Date</th><th>Type</th><th>Category</th><th class="num">Amount</th><th>Note</th></tr></thead>
-        <tbody>
-        <?php foreach ($txns as $t): ?>
-            <tr>
-                <td data-label="Date"><?= e($t->date) ?></td>
-                <td data-label="Type"><?= e($t->type) ?></td>
-                <td data-label="Category"><?= e($t->category) ?></td>
-                <td class="num" data-label="Amount"><span class="<?= moneyClass($t->signed()) ?>">$<?= money($t->amount) ?></span></td>
-                <td class="muted" data-label="Note"><?= e($t->note) ?><?= $t->itemId !== '' ? ' · ' . e(itemLabel($itemMap[$t->itemId] ?? null)) : '' ?></td>
-            </tr>
-        <?php endforeach; ?>
-        </tbody>
-    </table>
+<p class="entries-link">
+<?php if ($entryCount > 0): ?>
+    <a class="btn" href="/transactions<?= $query() !== '' ? '?' . e($query()) : '' ?>">View <?= $entryCount === 1 ? 'this entry' : 'these ' . $entryCount . ' entries' ?> in Transactions →</a>
 <?php else: ?>
-    <p class="muted">No entries in this period.</p>
+    <span class="muted">No entries in this period.</span>
 <?php endif; ?>
+</p>
