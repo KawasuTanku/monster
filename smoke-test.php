@@ -738,6 +738,8 @@ $netAfter = cashApp()->txns->summary()['net'];
 // Only the $12 tab charge is revenue; transfers, owner money and counts are not.
 assertHas(abs($netAfter - $netBefore - 12) < 0.001 ? 'ok' : '', 'ok', "only the \$12 tab charge changed profit, not transfers, owner money or counts ($netBefore -> $netAfter)");
 
+$cashAfter = curl("$base/cash", $cookie);
+assertHas(preg_match('#data-label="Name">Cash box</td>.*?data-label="Balance now"><strong>\$85\.00<#s', $cashAfter) ? 'ok' : '', 'ok', 'Accounts table shows the current balance (85), not only the starting one');
 $dashC = curl("$base/dashboard", $cookie);
 assertHas($dashC, 'Total cash', 'dashboard shows total cash');
 assertHas($dashC, '$780.00', 'dashboard total cash = 85 + 465 + 230 = 780');

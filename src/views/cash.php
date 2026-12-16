@@ -26,6 +26,10 @@ $acctName = static fn(string $id): string => ($accountMap[$id] ?? null)?->name ?
 $needsSetup = array_reduce($allAccounts, static fn(bool $carry, Account $a): bool =>
     $carry && $a->openingDate === '' && abs($a->openingBalance) < 0.005, true);
 $signed = static fn(float $v): string => ($v < 0 ? '−$' : '$') . money(abs($v));
+$balanceNow = [];
+foreach ($balances as $b) {
+    $balanceNow[$b['account']->id] = $b['balance'];
+}
 ?>
 <h1>Cash</h1>
 <p class="muted">Where your money is right now. Profit is on the <a href="/report">Report</a>; this page tracks the actual cash.</p>
@@ -224,14 +228,15 @@ $signed = static fn(float $v): string => ($v < 0 ? '−$' : '$') . money(abs($v)
 <?php if ($isAdmin): ?>
 <h2 id="accounts">Accounts</h2>
 <table class="table">
-    <thead><tr><th>Name</th><th>Kind</th><th class="num">Opening balance</th><th>As of</th><th>Status</th><th></th></tr></thead>
+    <thead><tr><th>Name</th><th>Kind</th><th class="num">Starting balance</th><th>As of</th><th class="num">Balance now</th><th>Status</th><th></th></tr></thead>
     <tbody>
     <?php foreach ($allAccounts as $a): ?>
         <tr>
             <td data-label="Name"><?= e($a->name) ?></td>
             <td data-label="Kind"><?= e(Account::KINDS[$a->kind] ?? $a->kind) ?></td>
-            <td class="num" data-label="Opening balance"><?= $signed($a->openingBalance) ?></td>
+            <td class="num muted" data-label="Starting balance"><?= $signed($a->openingBalance) ?></td>
             <td data-label="As of"><?= e($a->openingDate ?: 'the beginning') ?></td>
+            <td class="num" data-label="Balance now"><strong><?= $signed($balanceNow[$a->id] ?? 0.0) ?></strong></td>
             <td data-label="Status"><?= $a->archived ? 'Archived' : 'Active' ?></td>
             <td class="row-actions">
                 <a href="/cash?editAccount=<?= e($a->id) ?>#account-form">edit</a>
@@ -261,14 +266,15 @@ $signed = static fn(float $v): string => ($v < 0 ? '−$' : '$') . money(abs($v)
         </label>
     </div>
     <div class="row">
-        <label>Opening balance ($)
+        <label>Starting balance ($)
             <input type="number" step="0.01" name="openingBalance" value="<?= $editAccount ? e(number_format($editAccount->openingBalance, 2, '.', '')) : '0.00' ?>" inputmode="decimal">
         </label>
         <label>As of (start of this day)
-            <input type="date" name="openingDate" value="<?= $editAccount ? e($editAccount->openingDate) : date('Y-m-d') ?>">
+            <?php // A seeded account that was never set up suggests today, like a new one. ?>
+            <input type="date" name="openingDate" value="<?= $editAccount && ($editAccount->openingDate !== '' || abs($editAccount->openingBalance) >= 0.005) ? e($editAccount->openingDate) : date('Y-m-d') ?>">
         </label>
     </div>
-    <p class="muted small">The opening balance is what the account held at the start of that day. Entries dated earlier are ignored for this account's balance; leave the date empty to count every entry.</p>
+    <p class="muted small">The starting balance is what the account held at the start of that day; the current balance is worked out from it. Entries dated earlier are ignored for this account's balance; leave the date empty to count every entry.</p>
     <?php if ($editAccount): ?>
         <label class="inline-checkbox"><input type="checkbox" name="archived" value="1"<?= $editAccount->archived ? ' checked' : '' ?>> Archived (hidden from new entries)</label>
     <?php endif; ?>
