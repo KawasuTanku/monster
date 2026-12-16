@@ -51,8 +51,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Discontinued** flag for inventory items; discontinued and zero-stock items
   are hidden behind a toggle and left out of linked-transaction dropdowns.
 - **Backup upload/import** on the Backups page.
-- **Mobile web app**: manifest and icons, bottom tab bar, add forms in a bottom
-  sheet, page transitions.
+- **Mobile web app**: manifest and icons, bottom tab bar, add and edit forms
+  in a bottom sheet.
 - `bin/create-admin.php`: create or reset an admin from the shell (recovery).
 - **Managed dev server** (`bin/dev-server`): single fixed-port PHP dev server
   (default `127.0.0.1:8010`) with `start`/`stop`/`restart`/`status` subcommands.
@@ -79,7 +79,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Links use a readable blue on the dark background.
 - The customer page's "Add charge" form gives way to Sell (`/sell?tab=…`);
   the old charge route still works.
-- Phone tab bar links open straight away (they waited 0.2 s for a fade).
+- Phone tab bar links open straight away (they waited 0.2 s for a fade; the
+  page transitions are gone).
 - All delete prompts use the same confirm (`data-confirm`).
 - Code: `web/index.php` is split into route files under `src/web/routes/`;
   the restock settings and reorder rules live in one `Restock` service and
@@ -88,7 +89,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `www-data`) at monster.warpstrand.com, with a public TLS certificate that
   Caddy obtains and renews via the ACME DNS challenge (Porkbun). `deploy-caddyfile.example` now shows that setup.
 - **Backups hold business data only**: transactions, inventory, customers, tab
-  payments, budgets and restock settings. No users, password hashes, API token
+  payments, money accounts, cash entries, categories and restock settings. No users, password hashes, API token
   or login-lockout state. Restore never changes accounts or the API token, and
   older full backups are accepted with those parts ignored.
 - **deploy.sh rewritten**: stops on any error; takes a `pre-deploy` snapshot

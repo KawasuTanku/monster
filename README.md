@@ -35,7 +35,10 @@ energy drinks. Hosted at **monster.warpstrand.com** (Caddy + PHP-FPM).
 - **Needs reorder** (Inventory → Needs reorder): items to restock, based on a
   manual threshold or on recent **sales velocity** (safety / coverage /
   lookback days set in Settings).
-- **Tabs**: customers who pay later; charges, payments and running balance.
+- **Tabs**: customers who pay later. Each customer has a statement of
+  charges and payments with what they owe after each; sell on their tab from
+  **Sell**, record a payment (or **Paid in full**) into an account, and
+  delete a payment entered by mistake.
 - **Accounting** (`/accounting`): money accounts (Cash box, Bank, Venmo by default) with
   opening balances, so you see how much money you have and where. Sales,
   expenses, restocks and tab payments are tagged with an account; transfers
@@ -49,16 +52,19 @@ energy drinks. Hosted at **monster.warpstrand.com** (Caddy + PHP-FPM).
 - **Backups**: automatic daily and manual snapshots of the business data, with
   download, upload, restore and delete (admins only).
 - **Read-only JSON API** with a bearer token (see [API](#api)).
-- Installable on phones as a web app (manifest + mobile layout).
+- Installable on phones as a web app (manifest + mobile layout): a bottom
+  tab bar (Home, Sell, Transactions, Accounting, Inventory, Report), a menu
+  button for Settings, Tabs, Users, Backups and Log out, and add / edit
+  forms in a bottom sheet.
 
 ## Architecture
 
 ```
 monster/
 ├── web/                    # document root (the only directory served)
-│   ├── index.php           # front controller + router + API
+│   ├── index.php           # front controller: sessions, headers, sign-in, dispatch
 │   ├── manifest.json       # web-app manifest
-│   └── assets/             # style.css, mobile.css, mobile.js, icons
+│   └── assets/             # style.css, mobile.css, mobile.js, charts.js, icons
 ├── src/
 │   ├── App.php             # wiring + data-dir resolution
 │   ├── Storage.php         # SQLite storage (single data/db.sqlite file)
@@ -69,8 +75,16 @@ monster/
 │   ├── Customer*.php, TabPayment*.php   # tabs
 │   ├── Account*.php, CashEntry*.php     # money accounts, transfers, counts
 │   ├── CashBook.php        # balances, account history, cash flow
+│   ├── Categories.php      # managed category list, rename / merge / remove
+│   ├── Report.php, Charts.php           # report figures and SVG charts
+│   ├── Restock.php         # restock settings and what needs reordering
+│   ├── Stock.php           # keeps stock in step with linked sales / purchases
 │   ├── Pdf.php, ReportPdf.php           # dependency-free PDF export
 │   ├── helpers.php         # escaping, CSRF, flash, security headers, CSV/SVG helpers
+│   ├── web/
+│   │   ├── routes/         # one file per area: dashboard, sell, transactions, …
+│   │   ├── api.php         # the read-only JSON API
+│   │   └── functions.php   # request helpers and view rendering
 │   └── views/              # page templates + layout
 ├── bin/
 │   ├── backup.php          # CLI: take a snapshot now
@@ -155,8 +169,10 @@ sudo -u www-data php bin/create-admin.php <username>
 - **Admin**: everything, plus user management, backups, categories, restock
   defaults, the API token, and "Delete all transactions". The **last admin can
   never be demoted or deleted**.
-- **Member**: dashboard, transactions, report and exports, inventory and tabs
-  (including edit and delete), and changing their own password.
+- **Member**: dashboard, sell, transactions, report and exports, inventory
+  and tabs (including edit and delete), accounting entries (transfers, owner
+  money, counts), and changing their own password. Adding or editing money
+  accounts is admin-only.
 
 Locked out, or forgot the admin password? On the server:
 
@@ -197,10 +213,10 @@ creates or regenerates the token in **Settings**. All endpoints are `GET`:
 | Endpoint | Returns |
 | --- | --- |
 | `/api/inventory` | all items with velocity / reorder metrics |
-| `/api/inventory/low` | only items that need reordering |
+| `/api/inventory/low` | only items that need reordering (not discontinued ones) |
 | `/api/inventory/{id}` | one item |
 | `/api/report/summary` | revenue, expenses, net, per-category totals |
-| `/api/report/monthly` | monthly ROI series |
+| `/api/report/monthly` | revenue, expenses and profit per month, with running profit |
 | `/api/cash` | balance of each money account and the total |
 | `/api/stats` | low-stock count, stock value, transactions in the last 7 days |
 
