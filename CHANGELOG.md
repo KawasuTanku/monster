@@ -20,7 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Stock purchases go under **Stock** (was "Wholesale"): the Restock button
   and linked expenses use it, and it follows a rename in Settings. Existing
   "Wholesale" entries merge into it with one rename.
-- **Cash tracking** (`/cash`): money accounts (Cash box, Bank, Venmo seeded)
+- **Cash tracking** on the **Accounting** page (`/accounting`; `/cash` redirects): money accounts (Cash box, Bank, Venmo seeded)
   with an opening balance as of a date; sales, expenses, restocks and tab
   payments carry an account; transfers, owner money in / draws and cash counts
   (with over/short adjustment) as entries that never affect profit; per-account

@@ -826,17 +826,23 @@ if (preg_match('#^/tabs/([a-zA-Z0-9_-]+)/delete$#', $uri, $m) && $method === 'PO
     header('Location: /tabs'); return;
 }
 
-// ---- Cash: accounts, transfers, owner money, counts (all authenticated users;
-// adding / editing accounts is admin-only) ----
-if ($uri === '/cash' && $method === 'GET') {
+// ---- Accounting: money accounts, transfers, owner money, counts (all
+// authenticated users; adding / editing accounts is admin-only) ----
+// The page used to live at /cash: send old links and bookmarks to it.
+if (($uri === '/cash' || str_starts_with($uri, '/cash/')) && $method === 'GET') {
+    $qs = (string) ($_SERVER['QUERY_STRING'] ?? '');
+    header('Location: /accounting' . ($qs !== '' ? '?' . $qs : ''), true, 301); return;
+}
+
+if ($uri === '/accounting' && $method === 'GET') {
     $filters = [
         'from' => preg_match('/^\d{4}-\d{2}-\d{2}$/', $_GET['from'] ?? '') ? $_GET['from'] : '',
         'to' => preg_match('/^\d{4}-\d{2}-\d{2}$/', $_GET['to'] ?? '') ? $_GET['to'] : '',
     ];
     $selected = $app->accounts->find((string) ($_GET['account'] ?? ''));
     $editAccount = $isAdmin ? $app->accounts->find((string) ($_GET['editAccount'] ?? '')) : null;
-    return view('cash', [
-        'title' => 'Cash', 'user' => $user, 'isAdmin' => $isAdmin,
+    return view('accounting', [
+        'title' => 'Accounting', 'user' => $user, 'isAdmin' => $isAdmin,
         'balances' => $app->cash->balances(),
         'totalCash' => $app->cash->totalCash(),
         'owedToOwner' => $app->cash->owedToOwner(),
@@ -856,7 +862,7 @@ if ($uri === '/cash' && $method === 'GET') {
     ]);
 }
 
-if ($uri === '/cash/transfer' && $method === 'POST') {
+if ($uri === '/accounting/transfer' && $method === 'POST') {
     if (csrfValid($_POST['csrf'] ?? null)) {
         $from = $app->accounts->findActive((string) ($_POST['accountId'] ?? ''));
         $to = $app->accounts->findActive((string) ($_POST['toAccountId'] ?? ''));
@@ -876,10 +882,10 @@ if ($uri === '/cash/transfer' && $method === 'POST') {
             });
         }
     }
-    header('Location: /cash'); return;
+    header('Location: /accounting'); return;
 }
 
-if ($uri === '/cash/owner' && $method === 'POST') {
+if ($uri === '/accounting/owner' && $method === 'POST') {
     if (csrfValid($_POST['csrf'] ?? null)) {
         $account = $app->accounts->findActive((string) ($_POST['accountId'] ?? ''));
         $kind = ($_POST['direction'] ?? '') === 'out' ? CashEntry::KIND_OWNER_OUT : CashEntry::KIND_OWNER_IN;
@@ -891,10 +897,10 @@ if ($uri === '/cash/owner' && $method === 'POST') {
             setFlash(($kind === CashEntry::KIND_OWNER_IN ? 'Recorded $' . money($amount) . ' of your money into ' : 'Recorded a $' . money($amount) . ' draw from ') . $account->name . '.');
         }
     }
-    header('Location: /cash'); return;
+    header('Location: /accounting'); return;
 }
 
-if ($uri === '/cash/count' && $method === 'POST') {
+if ($uri === '/accounting/count' && $method === 'POST') {
     if (csrfValid($_POST['csrf'] ?? null)) {
         $account = $app->accounts->findActive((string) ($_POST['accountId'] ?? ''));
         $raw = trim((string) ($_POST['counted'] ?? ''));
@@ -915,18 +921,18 @@ if ($uri === '/cash/count' && $method === 'POST') {
                     . ' — ' . ($diff > 0 ? 'over' : 'short') . ' by $' . money(abs($diff)) . '. Balance corrected.');
         }
     }
-    header('Location: /cash'); return;
+    header('Location: /accounting'); return;
 }
 
-if ($uri === '/cash/entry/delete' && $method === 'POST') {
+if ($uri === '/accounting/entry/delete' && $method === 'POST') {
     if (csrfValid($_POST['csrf'] ?? null) && $app->cashEntries->delete((string) ($_POST['id'] ?? ''))) {
         setFlash('Deleted.');
     }
-    header('Location: /cash'); return;
+    header('Location: /accounting'); return;
 }
 
-if ($uri === '/cash/accounts/save' && $method === 'POST') {
-    if (!$isAdmin) { http_response_code(403); header('Location: /cash'); return; }
+if ($uri === '/accounting/accounts/save' && $method === 'POST') {
+    if (!$isAdmin) { http_response_code(403); header('Location: /accounting'); return; }
     if (csrfValid($_POST['csrf'] ?? null)) {
         $id = trim((string) ($_POST['id'] ?? ''));
         $a = $id !== '' ? $app->accounts->find($id) : null;
@@ -957,11 +963,11 @@ if ($uri === '/cash/accounts/save' && $method === 'POST') {
             setFlash('Account saved.');
         }
     }
-    header('Location: /cash'); return;
+    header('Location: /accounting'); return;
 }
 
-if ($uri === '/cash/accounts/delete' && $method === 'POST') {
-    if (!$isAdmin) { http_response_code(403); header('Location: /cash'); return; }
+if ($uri === '/accounting/accounts/delete' && $method === 'POST') {
+    if (!$isAdmin) { http_response_code(403); header('Location: /accounting'); return; }
     if (csrfValid($_POST['csrf'] ?? null)) {
         $a = $app->accounts->find((string) ($_POST['id'] ?? ''));
         if ($a !== null) {
@@ -975,7 +981,7 @@ if ($uri === '/cash/accounts/delete' && $method === 'POST') {
             }
         }
     }
-    header('Location: /cash'); return;
+    header('Location: /accounting'); return;
 }
 
 // ---- Inventory (all authenticated users) ----

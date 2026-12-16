@@ -29,7 +29,7 @@ energy drinks. Hosted at **monster.warpstrand.com** (Caddy + PHP-FPM).
   threshold or on recent **sales velocity** (safety / coverage / lookback days
   set in Settings).
 - **Tabs**: customers who pay later; charges, payments and running balance.
-- **Cash** (`/cash`): money accounts (Cash box, Bank, Venmo by default) with
+- **Accounting** (`/accounting`): money accounts (Cash box, Bank, Venmo by default) with
   opening balances, so you see how much money you have and where. Sales,
   expenses, restocks and tab payments are tagged with an account; transfers
   between accounts, the owner's own money in/out, and **cash counts** (enter

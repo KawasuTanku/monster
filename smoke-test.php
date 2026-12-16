@@ -679,18 +679,20 @@ function cashBal(string $id): float {
     return $app->cash->balance($app->accounts->find($id));
 }
 
-$cashPage = curl("$base/cash", $cookie);
-assertHas($cashPage, '<h1>Cash</h1>', 'admin can reach /cash');
+$cashPage = curl("$base/accounting", $cookie);
+assertHas($cashPage, '<h1>Accounting</h1>', 'admin can reach /accounting');
+assertHas(curl("$base/cash?account=acct_bank", $cookie), '<h1>Accounting</h1>', 'old /cash links redirect to /accounting');
+assertHas(curl("$base/dashboard", $cookie), 'href="/accounting" data-route="accounting"', 'the tab bar says Accounting');
 foreach (['Cash box', 'Bank', 'Venmo'] as $acctName) {
     assertHas($cashPage, $acctName, "default account '$acctName' is seeded");
 }
 assertHas($cashPage, 'Start here', 'setup hint shows before opening balances are set');
 $csrfCash = csrfOf($cashPage);
 foreach ([['acct_cashbox', 'Cash box', 'cash', '100'], ['acct_bank', 'Bank', 'bank', '500'], ['acct_venmo', 'Venmo', 'app', '0']] as [$aid, $aname, $akind, $aopen]) {
-    curl("$base/cash/accounts/save", $cookie, 'POST', ['csrf' => $csrfCash, 'id' => $aid, 'name' => $aname,
+    curl("$base/accounting/accounts/save", $cookie, 'POST', ['csrf' => $csrfCash, 'id' => $aid, 'name' => $aname,
         'kind' => $akind, 'openingBalance' => $aopen, 'openingDate' => '2026-09-01']);
 }
-assertMissing(curl("$base/cash", $cookie), 'Start here', 'setup hint gone once opening balances are set');
+assertMissing(curl("$base/accounting", $cookie), 'Start here', 'setup hint gone once opening balances are set');
 assertHas(abs(cashBal('acct_cashbox') - 100) < 0.001 ? 'ok' : '', 'ok', 'cash box starts at its opening balance (100)');
 
 $txnPageC = curl("$base/transactions", $cookie);
@@ -712,15 +714,15 @@ assertHas($bogus === '' ? 'ok' : '', 'ok', 'an unknown account id is not stored'
 assertHas(curl("$base/transactions", $cookie), '>Cash box</td>', 'transactions list shows the account');
 
 $netBefore = cashApp()->txns->summary()['net'];
-curl("$base/cash/transfer", $cookie, 'POST', ['csrf' => $csrfCash, 'accountId' => 'acct_cashbox', 'toAccountId' => 'acct_bank',
+curl("$base/accounting/transfer", $cookie, 'POST', ['csrf' => $csrfCash, 'accountId' => 'acct_cashbox', 'toAccountId' => 'acct_bank',
     'amount' => '50', 'date' => '2026-09-03', 'note' => 'deposit']);
-$sameAcct = curl("$base/cash/transfer", $cookie, 'POST', ['csrf' => $csrfCash, 'accountId' => 'acct_bank', 'toAccountId' => 'acct_bank',
+$sameAcct = curl("$base/accounting/transfer", $cookie, 'POST', ['csrf' => $csrfCash, 'accountId' => 'acct_bank', 'toAccountId' => 'acct_bank',
     'amount' => '10', 'date' => '2026-09-03']);
 assertHas($sameAcct, 'Pick two different accounts', 'transfer to the same account is refused');
 assertHas(abs(cashBal('acct_cashbox') - 90) < 0.001 && abs(cashBal('acct_bank') - 490) < 0.001 ? 'ok' : '', 'ok', 'transfer moves 50 from cash box to bank (90 / 490)');
-curl("$base/cash/owner", $cookie, 'POST', ['csrf' => $csrfCash, 'direction' => 'in', 'accountId' => 'acct_venmo',
+curl("$base/accounting/owner", $cookie, 'POST', ['csrf' => $csrfCash, 'direction' => 'in', 'accountId' => 'acct_venmo',
     'amount' => '200', 'date' => '2026-09-03', 'note' => 'startup money']);
-curl("$base/cash/owner", $cookie, 'POST', ['csrf' => $csrfCash, 'direction' => 'out', 'accountId' => 'acct_bank',
+curl("$base/accounting/owner", $cookie, 'POST', ['csrf' => $csrfCash, 'direction' => 'out', 'accountId' => 'acct_bank',
     'amount' => '25', 'date' => '2026-09-03']);
 assertHas(abs(cashBal('acct_venmo') - 200) < 0.001 && abs(cashBal('acct_bank') - 465) < 0.001 ? 'ok' : '', 'ok', 'owner money in / draw move balances (venmo 200, bank 465)');
 
@@ -737,23 +739,23 @@ assertHas($chargeAcct === '' ? 'ok' : '', 'ok', 'a tab charge moves no cash (no 
 assertHas(abs(cashBal('acct_cashbox') - 90) < 0.001 ? 'ok' : '', 'ok', 'cash box unchanged by a tab charge (90)');
 
 // Count: 85 counted vs 90 expected -> short 5, balance corrected to 85.
-$countResp = curl("$base/cash/count", $cookie, 'POST', ['csrf' => $csrfCash, 'accountId' => 'acct_cashbox',
+$countResp = curl("$base/accounting/count", $cookie, 'POST', ['csrf' => $csrfCash, 'accountId' => 'acct_cashbox',
     'counted' => '85', 'date' => '2026-09-05']);
 assertHas($countResp, 'short by $5.00', 'count reports a $5 shortage');
 assertHas(abs(cashBal('acct_cashbox') - 85) < 0.001 ? 'ok' : '', 'ok', 'count corrects the cash box to 85');
-$matchResp = curl("$base/cash/count", $cookie, 'POST', ['csrf' => $csrfCash, 'accountId' => 'acct_bank',
+$matchResp = curl("$base/accounting/count", $cookie, 'POST', ['csrf' => $csrfCash, 'accountId' => 'acct_bank',
     'counted' => '465', 'date' => '2026-09-05']);
 assertHas($matchResp, 'Bank matches', 'a matching count says so');
 $netAfter = cashApp()->txns->summary()['net'];
 // Only the $12 tab charge is revenue; transfers, owner money and counts are not.
 assertHas(abs($netAfter - $netBefore - 12) < 0.001 ? 'ok' : '', 'ok', "only the \$12 tab charge changed profit, not transfers, owner money or counts ($netBefore -> $netAfter)");
 
-$cashAfter = curl("$base/cash", $cookie);
+$cashAfter = curl("$base/accounting", $cookie);
 assertHas(preg_match('#data-label="Name">Cash box</td>.*?data-label="Balance now"><strong>\$85\.00<#s', $cashAfter) ? 'ok' : '', 'ok', 'Accounts table shows the current balance (85), not only the starting one');
 $dashC = curl("$base/dashboard", $cookie);
 assertHas($dashC, 'Total cash', 'dashboard shows total cash');
 assertHas($dashC, '$780.00', 'dashboard total cash = 85 + 465 + 230 = 780');
-$ledgerPage = curl("$base/cash?account=acct_cashbox", $cookie);
+$ledgerPage = curl("$base/accounting?account=acct_cashbox", $cookie);
 assertHas($ledgerPage, 'Count: $85.00 (short $5.00)', 'cash box history shows the count');
 assertHas($ledgerPage, 'Transfer to Bank', 'cash box history shows the transfer');
 assertMissing($ledgerPage, 'before opening', 'cash box history leaves out entries before the opening date');
@@ -761,25 +763,25 @@ assertMissing($ledgerPage, 'before opening', 'cash box history leaves out entrie
 $flowSep = cashApp()->cash->cashFlow(['from' => '2026-09-01', 'to' => '2026-09-30'])['totals'];
 assertHas(abs($flowSep['net'] - 185) < 0.001 ? 'ok' : '', 'ok', 'September cash flow net = 45 + 30 + 200 - 60 - 25 - 5 = 185 (untagged sales still count) (got ' . $flowSep['net'] . ')');
 assertHas(abs($flowSep['tabPayments'] - 30) < 0.001 && abs($flowSep['sales'] - 45) < 0.001 ? 'ok' : '', 'ok', 'cash flow counts paid tabs, not tab charges');
-assertHas(curl("$base/cash?from=2026-09-01&to=2026-09-30", $cookie), 'Sep 2026', 'cash flow table shows the month');
+assertHas(curl("$base/accounting?from=2026-09-01&to=2026-09-30", $cookie), 'Sep 2026', 'cash flow table shows the month');
 
 $csvC = curl("$base/report/export", $cookie);
 assertHas($csvC, 'Date,Type,Category,Amount,Signed,Account,Note', 'CSV export has an Account column');
 
 // Accounts: in-use account cannot be deleted; archive hides it from new entries; unused one can be deleted.
-$delResp = curl("$base/cash/accounts/delete", $cookie, 'POST', ['csrf' => $csrfCash, 'id' => 'acct_cashbox']);
+$delResp = curl("$base/accounting/accounts/delete", $cookie, 'POST', ['csrf' => $csrfCash, 'id' => 'acct_cashbox']);
 assertHas($delResp, 'cannot be deleted', 'an account with entries cannot be deleted');
-curl("$base/cash/accounts/save", $cookie, 'POST', ['csrf' => $csrfCash, 'id' => 'acct_venmo', 'name' => 'Venmo', 'kind' => 'app',
+curl("$base/accounting/accounts/save", $cookie, 'POST', ['csrf' => $csrfCash, 'id' => 'acct_venmo', 'name' => 'Venmo', 'kind' => 'app',
     'openingBalance' => '0', 'openingDate' => '2026-09-01', 'archived' => '1']);
 assertMissing(curl("$base/transactions", $cookie), 'value="acct_venmo"', 'archived account is not offered for new entries');
-assertHas(curl("$base/cash", $cookie), 'Venmo (archived)', 'archived account with money still shows its balance');
-curl("$base/cash/accounts/save", $cookie, 'POST', ['csrf' => $csrfCash, 'id' => 'acct_venmo', 'name' => 'Venmo', 'kind' => 'app',
+assertHas(curl("$base/accounting", $cookie), 'Venmo (archived)', 'archived account with money still shows its balance');
+curl("$base/accounting/accounts/save", $cookie, 'POST', ['csrf' => $csrfCash, 'id' => 'acct_venmo', 'name' => 'Venmo', 'kind' => 'app',
     'openingBalance' => '0', 'openingDate' => '2026-09-01']);
-curl("$base/cash/accounts/save", $cookie, 'POST', ['csrf' => $csrfCash, 'id' => '', 'name' => 'Cash App', 'kind' => 'app',
+curl("$base/accounting/accounts/save", $cookie, 'POST', ['csrf' => $csrfCash, 'id' => '', 'name' => 'Cash App', 'kind' => 'app',
     'openingBalance' => '0', 'openingDate' => '']);
 $newId = $pdoCash->query("SELECT id FROM accounts WHERE name = 'Cash App'")->fetchColumn();
 assertHas($newId ? 'ok' : '', 'ok', 'admin can add an account');
-curl("$base/cash/accounts/delete", $cookie, 'POST', ['csrf' => $csrfCash, 'id' => (string) $newId]);
+curl("$base/accounting/accounts/delete", $cookie, 'POST', ['csrf' => $csrfCash, 'id' => (string) $newId]);
 $gone = $pdoCash->query("SELECT COUNT(*) FROM accounts WHERE name = 'Cash App'")->fetchColumn();
 assertHas((int) $gone === 0 ? 'ok' : '', 'ok', 'an unused account can be deleted');
 
@@ -790,7 +792,7 @@ $bkFiles = glob($root . '/data/backups/monster-*.json') ?: [];
 usort($bkFiles, static fn($a, $b) => filemtime($b) <=> filemtime($a) ?: strcmp($b, $a));
 $bkDump = json_decode((string) file_get_contents($bkFiles[0] ?? ''), true);
 assertHas(isset($bkDump['accounts'], $bkDump['cash_entries']) && count($bkDump['cash_entries']) === 5 ? 'ok' : '', 'ok', 'backup includes accounts and the 5 cash entries');
-curl("$base/cash/transfer", $cookie, 'POST', ['csrf' => $csrfCash, 'accountId' => 'acct_bank', 'toAccountId' => 'acct_cashbox',
+curl("$base/accounting/transfer", $cookie, 'POST', ['csrf' => $csrfCash, 'accountId' => 'acct_bank', 'toAccountId' => 'acct_cashbox',
     'amount' => '10', 'date' => '2026-09-06']);
 assertHas(abs(cashBal('acct_cashbox') - 95) < 0.001 ? 'ok' : '', 'ok', 'transfer after backup moves 10 into cash box (95)');
 curl("$base/backup/restore", $cookie, 'POST', ['csrf' => csrfOf($bkPage), 'file' => basename($bkFiles[0] ?? '')]);
@@ -811,7 +813,7 @@ unset($st);
 foreach (glob($tmpDb . '*') ?: [] as $f) { @unlink($f); }
 
 // 17b) OWED TO OWNER: stock bought out of pocket is owed back; it is not cash.
-curl("$base/cash/accounts/save", $cookie, 'POST', ['csrf' => $csrfCash, 'id' => '', 'name' => 'Owed to me', 'kind' => 'owed',
+curl("$base/accounting/accounts/save", $cookie, 'POST', ['csrf' => $csrfCash, 'id' => '', 'name' => 'Owed to me', 'kind' => 'owed',
     'openingBalance' => '150', 'openingDate' => '2026-09-01']);
 $owedId = (string) $pdoCash->query("SELECT id FROM accounts WHERE name = 'Owed to me'")->fetchColumn();
 $owedOpen = (float) $pdoCash->query("SELECT openingBalance FROM accounts WHERE name = 'Owed to me'")->fetchColumn();
@@ -821,22 +823,22 @@ assertHas($txnPageO, 'value="' . $owedId . '"', 'owed account can pay for an exp
 curl("$base/transactions/save", $cookie, 'POST', ['csrf' => $csrfC, 'id' => '', 'type' => 'expense', 'amount' => '60.00',
     'date' => '2026-09-07', 'category' => 'Wholesale', 'note' => 'paid out of pocket', 'accountId' => $owedId]);
 assertHas(abs(cashApp()->cash->owedToOwner() - 210) < 0.001 ? 'ok' : '', 'ok', 'paying out of pocket raises what you are owed to 210');
-$repay = curl("$base/cash/transfer", $cookie, 'POST', ['csrf' => $csrfCash, 'accountId' => 'acct_cashbox', 'toAccountId' => $owedId,
+$repay = curl("$base/accounting/transfer", $cookie, 'POST', ['csrf' => $csrfCash, 'accountId' => 'acct_cashbox', 'toAccountId' => $owedId,
     'amount' => '20', 'date' => '2026-09-07']);
 assertHas($repay, 'Repaid you $20.00 from Cash box', 'moving money into the owed account reads as a repayment');
 assertHas(abs(cashApp()->cash->owedToOwner() - 190) < 0.001 && abs(cashBal('acct_cashbox') - 65) < 0.001 ? 'ok' : '', 'ok', 'repayment lowers what you are owed (190) and the cash box (65)');
 assertHas(abs(cashApp()->cash->totalCash() - 760) < 0.001 ? 'ok' : '', 'ok', 'total cash leaves the owed account out (65 + 465 + 230 = 760)');
-$cntOwed = curl("$base/cash/count", $cookie, 'POST', ['csrf' => $csrfCash, 'accountId' => $owedId, 'counted' => '0', 'date' => '2026-09-07']);
+$cntOwed = curl("$base/accounting/count", $cookie, 'POST', ['csrf' => $csrfCash, 'accountId' => $owedId, 'counted' => '0', 'date' => '2026-09-07']);
 assertHas($cntOwed, 'Pick a money account', 'an owed account cannot be counted');
-$ownOwed = curl("$base/cash/owner", $cookie, 'POST', ['csrf' => $csrfCash, 'direction' => 'in', 'accountId' => $owedId, 'amount' => '5', 'date' => '2026-09-07']);
+$ownOwed = curl("$base/accounting/owner", $cookie, 'POST', ['csrf' => $csrfCash, 'direction' => 'in', 'accountId' => $owedId, 'amount' => '5', 'date' => '2026-09-07']);
 assertHas($ownOwed, 'Pick a money account', 'owner money in/out refuses the owed account');
 $flowOwed = cashApp()->cash->cashFlow(['from' => '2026-09-07', 'to' => '2026-09-07'])['totals'];
 assertHas(abs($flowOwed['expenses'] - 60) < 0.001 && abs($flowOwed['ownerIn'] - 60) < 0.001 && abs($flowOwed['ownerOut'] - 20) < 0.001 && abs($flowOwed['net'] + 20) < 0.001 ? 'ok' : '', 'ok',
     'cash flow: out-of-pocket expense is funded by you (net 0); the repayment is -20');
-$cashOwedPage = curl("$base/cash", $cookie);
+$cashOwedPage = curl("$base/accounting", $cookie);
 assertHas($cashOwedPage, 'Business owes you', 'Cash page shows what the business owes you');
 assertHas($cashOwedPage, 'owes you $190.00', 'Accounts table shows the owed balance as owed to you');
-$owedLedger = curl("$base/cash?account=" . $owedId, $cookie);
+$owedLedger = curl("$base/accounting?account=" . $owedId, $cookie);
 assertHas($owedLedger, 'Paid by you', 'owed history labels out-of-pocket purchases');
 assertHas($owedLedger, 'Repaid you from Cash box', 'owed history labels repayments');
 assertHas(curl("$base/dashboard", $cookie), 'Business owes you', 'dashboard shows what the business owes you');
@@ -910,10 +912,10 @@ $rBlock = curl("$base/users", $jarA);
 assertHas($rBlock, 'Forbidden', 'member blocked from /users');
 
 // 14-cash) A member can record cash entries but not add or edit accounts.
-$cashA = curl("$base/cash", $jarA);
+$cashA = curl("$base/accounting", $jarA);
 assertMissing($cashA, 'id="account-form"', 'member does not see account management');
-curl("$base/cash/accounts/save", $jarA, 'POST', ['csrf' => csrfOf($cashA), 'id' => '', 'name' => 'Hacked', 'kind' => 'cash']);
-curl("$base/cash/accounts/save", $jarA, 'POST', ['csrf' => csrfOf($cashA), 'id' => 'acct_bank', 'name' => 'Renamed', 'kind' => 'bank']);
+curl("$base/accounting/accounts/save", $jarA, 'POST', ['csrf' => csrfOf($cashA), 'id' => '', 'name' => 'Hacked', 'kind' => 'cash']);
+curl("$base/accounting/accounts/save", $jarA, 'POST', ['csrf' => csrfOf($cashA), 'id' => 'acct_bank', 'name' => 'Renamed', 'kind' => 'bank']);
 $acctNames = $pdoCash->query('SELECT name FROM accounts')->fetchAll(\PDO::FETCH_COLUMN);
 assertHas(!in_array('Hacked', $acctNames, true) && in_array('Bank', $acctNames, true) ? 'ok' : '', 'ok', 'member cannot add or rename accounts');
 

@@ -33,14 +33,14 @@ use function Monster\moneyClass;
     </div>
 </section>
 
-<h2>Cash on hand <span class="muted small">· <a href="/cash">cash page</a></span></h2>
+<h2>Cash on hand <span class="muted small">· <a href="/accounting">accounting</a></span></h2>
 <section class="cards cash-cards">
     <div class="stat highlight">
         <div class="label">Total cash</div>
         <div class="value <?= moneyClass($totalCash) ?>">$<?= money($totalCash) ?></div>
     </div>
     <?php foreach ($cashBalances as $b): ?>
-    <a class="stat stat-link<?= $b['account']->isOwed() ? ' owed' : '' ?>" href="/cash?account=<?= e($b['account']->id) ?>">
+    <a class="stat stat-link<?= $b['account']->isOwed() ? ' owed' : '' ?>" href="/accounting?account=<?= e($b['account']->id) ?>">
         <div class="label"><?= e($b['account']->name) ?></div>
         <?php if ($b['account']->isOwed()): ?>
             <div class="value">$<?= money(abs($b['balance'])) ?></div>

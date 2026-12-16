@@ -47,8 +47,8 @@ $entryLabel = static function (CashEntry $c) use ($isOwedId): string {
 };
 $hasOwed = array_filter($accounts, static fn(Account $a): bool => $a->isOwed()) !== [];
 ?>
-<h1>Cash</h1>
-<p class="muted">Where your money is right now. Profit is on the <a href="/report">Report</a>; this page tracks the actual cash.</p>
+<h1>Accounting</h1>
+<p class="muted">Where your money is right now and how it moved: your accounts, transfers, your own money in and out, and counts. Profit is on the <a href="/report">Report</a>.</p>
 
 <section class="cards">
     <div class="stat highlight">
@@ -56,7 +56,7 @@ $hasOwed = array_filter($accounts, static fn(Account $a): bool => $a->isOwed()) 
         <div class="value <?= moneyClass($totalCash) ?>"><?= $signed($totalCash) ?></div>
     </div>
     <?php foreach ($balances as $b): ?>
-        <a class="stat stat-link<?= $b['account']->isOwed() ? ' owed' : '' ?><?= $selected && $selected->id === $b['account']->id ? ' selected' : '' ?>" href="/cash?account=<?= e($b['account']->id) ?>">
+        <a class="stat stat-link<?= $b['account']->isOwed() ? ' owed' : '' ?><?= $selected && $selected->id === $b['account']->id ? ' selected' : '' ?>" href="/accounting?account=<?= e($b['account']->id) ?>">
             <div class="label"><?= e($b['account']->name) ?><?= $b['account']->archived ? ' (archived)' : '' ?></div>
             <?php if ($b['account']->isOwed()): ?>
                 <div class="value"><?= $signed(-$b['balance']) ?></div>
@@ -84,7 +84,7 @@ $hasOwed = array_filter($accounts, static fn(Account $a): bool => $a->isOwed()) 
     <section class="card">
         <h2>Count money</h2>
         <p class="muted small">Count the cash box (or check the bank / Venmo app) and enter what is really there. Any difference is recorded and the balance corrected.</p>
-        <form method="post" action="/cash/count" class="form">
+        <form method="post" action="/accounting/count" class="form">
             <input type="hidden" name="csrf" value="<?= csrfToken() ?>">
             <div class="row">
                 <label>Account <?= accountSelect($moneyAccounts) ?></label>
@@ -103,7 +103,7 @@ $hasOwed = array_filter($accounts, static fn(Account $a): bool => $a->isOwed()) 
     <section class="card">
         <h2>Move money</h2>
         <p class="muted small">E.g. deposit cash at the bank, or cash out Venmo. Not income or an expense.<?= $hasOwed ? ' To pay yourself back, move money into your “Owed to owner” account.' : '' ?></p>
-        <form method="post" action="/cash/transfer" class="form">
+        <form method="post" action="/accounting/transfer" class="form">
             <input type="hidden" name="csrf" value="<?= csrfToken() ?>">
             <div class="row">
                 <label>From <?= accountSelect($accounts) ?></label>
@@ -127,7 +127,7 @@ $hasOwed = array_filter($accounts, static fn(Account $a): bool => $a->isOwed()) 
     <section class="card">
         <h2>Your own money</h2>
         <p class="muted small">Money you put in from your own pocket, or take out for yourself, for good. Not income or an expense. If the business should pay you back, use an “Owed to owner” account instead.</p>
-        <form method="post" action="/cash/owner" class="form">
+        <form method="post" action="/accounting/owner" class="form">
             <input type="hidden" name="csrf" value="<?= csrfToken() ?>">
             <div class="row">
                 <label>Type
@@ -150,7 +150,7 @@ $hasOwed = array_filter($accounts, static fn(Account $a): bool => $a->isOwed()) 
 
 <?php if ($selected !== null): ?>
     <?php $flip = $selected->isOwed() ? -1.0 : 1.0; // show "Owed to owner" as amounts owed to you ?>
-    <h2 id="ledger"><?= e($selected->name) ?> history <a class="muted small" href="/cash">close</a></h2>
+    <h2 id="ledger"><?= e($selected->name) ?> history <a class="muted small" href="/accounting">close</a></h2>
     <?php if ($selected->isOwed()): ?><p class="muted small">Positive amounts add to what the business owes you; negative ones are repayments.</p><?php endif; ?>
     <?php if ($ledger === []): ?>
         <p class="muted">No entries for this account<?= $selected->openingDate !== '' ? ' since ' . e($selected->openingDate) : '' ?>.</p>
@@ -180,12 +180,12 @@ $hasOwed = array_filter($accounts, static fn(Account $a): bool => $a->isOwed()) 
 
 <h2>Cash flow by month</h2>
 <p class="muted small">Money that actually came in and went out, whatever the account. Tab sales count when they are paid. Moves between accounts cancel out and are not shown. “From you” is money you put in or lent (including purchases you paid for yourself); “Paid to you” is draws and repayments.</p>
-<form method="get" action="/cash" class="filter-bar">
+<form method="get" action="/accounting" class="filter-bar">
     <?php if ($selected): ?><input type="hidden" name="account" value="<?= e($selected->id) ?>"><?php endif; ?>
     <label>From <input type="date" name="from" value="<?= e($filters['from']) ?>"></label>
     <label>To <input type="date" name="to" value="<?= e($filters['to']) ?>"></label>
     <button type="submit">Apply</button>
-    <?php if ($filters['from'] !== '' || $filters['to'] !== ''): ?><a class="link" href="/cash">Clear</a><?php endif; ?>
+    <?php if ($filters['from'] !== '' || $filters['to'] !== ''): ?><a class="link" href="/accounting">Clear</a><?php endif; ?>
 </form>
 <?php if ($flow['months'] === []): ?>
     <p class="muted">No money in or out in this period.</p>
@@ -236,7 +236,7 @@ $hasOwed = array_filter($accounts, static fn(Account $a): bool => $a->isOwed()) 
                 <?php endif; ?></td>
                 <td class="muted" data-label="Note"><?= e($c->note) ?></td>
                 <td class="row-actions">
-                    <form method="post" action="/cash/entry/delete" class="inline">
+                    <form method="post" action="/accounting/entry/delete" class="inline">
                         <input type="hidden" name="csrf" value="<?= csrfToken() ?>">
                         <input type="hidden" name="id" value="<?= e($c->id) ?>">
                         <button type="submit" class="link danger icon-btn" title="Delete" aria-label="Delete" data-confirm="Delete this entry? Balances will be recalculated."><?= trashIcon() ?></button>
@@ -262,8 +262,8 @@ $hasOwed = array_filter($accounts, static fn(Account $a): bool => $a->isOwed()) 
             <td class="num" data-label="Balance now"><strong><?= $a->isOwed() ? $owedText($balanceNow[$a->id] ?? 0.0) : $signed($balanceNow[$a->id] ?? 0.0) ?></strong></td>
             <td data-label="Status"><?= $a->archived ? 'Archived' : 'Active' ?></td>
             <td class="row-actions">
-                <a href="/cash?editAccount=<?= e($a->id) ?>#account-form">edit</a>
-                <form method="post" action="/cash/accounts/delete" class="inline">
+                <a href="/accounting?editAccount=<?= e($a->id) ?>#account-form">edit</a>
+                <form method="post" action="/accounting/accounts/delete" class="inline">
                     <input type="hidden" name="csrf" value="<?= csrfToken() ?>">
                     <input type="hidden" name="id" value="<?= e($a->id) ?>">
                     <button type="submit" class="link danger icon-btn" title="Delete" aria-label="Delete" data-confirm="Delete this account? Only possible if nothing uses it."><?= trashIcon() ?></button>
@@ -274,7 +274,7 @@ $hasOwed = array_filter($accounts, static fn(Account $a): bool => $a->isOwed()) 
     </tbody>
 </table>
 
-<form method="post" action="/cash/accounts/save" class="card form" id="account-form">
+<form method="post" action="/accounting/accounts/save" class="card form" id="account-form">
     <h2><?= $editAccount ? 'Edit ' . e($editAccount->name) : 'Add an account' ?></h2>
     <input type="hidden" name="csrf" value="<?= csrfToken() ?>">
     <input type="hidden" name="id" value="<?= $editAccount ? e($editAccount->id) : '' ?>">
@@ -303,7 +303,7 @@ $hasOwed = array_filter($accounts, static fn(Account $a): bool => $a->isOwed()) 
     <?php endif; ?>
     <div class="actions">
         <button type="submit"><?= $editAccount ? 'Save account' : 'Add account' ?></button>
-        <?php if ($editAccount): ?><a class="btn" href="/cash#accounts">Cancel</a><?php endif; ?>
+        <?php if ($editAccount): ?><a class="btn" href="/accounting#accounts">Cancel</a><?php endif; ?>
     </div>
 </form>
 <?php endif; ?>
