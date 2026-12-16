@@ -8,6 +8,7 @@ declare(strict_types=1);
 /** @var list<\Monster\Account> $accounts active accounts */
 /** @var array<string, \Monster\Account> $accountMap every account by id */
 /** @var list<string> $categoryList */
+/** @var string $stockCategory category for stock purchases */
 use function Monster\e;
 use function Monster\money;
 use function Monster\moneyClass;
@@ -18,7 +19,7 @@ use function Monster\accountSelect;
 ?>
 <h1>Transactions</h1>
 
-<form method="post" action="/transactions/save" class="card form inline-form" id="txn-form">
+<form method="post" action="/transactions/save" class="card form inline-form" id="txn-form" data-stock-category="<?= e($stockCategory) ?>">
     <input type="hidden" name="csrf" value="<?= csrfToken() ?>">
     <input type="hidden" name="id" value="<?= $edit ? e($edit->id) : '' ?>">
     <div class="row">
@@ -46,7 +47,7 @@ use function Monster\accountSelect;
     </div>
     <div class="row">
         <label>Category
-            <input type="text" name="category" list="cats" value="<?= $edit ? e($edit->category) : '' ?>" placeholder="e.g. Wholesale, Shipping, Event">
+            <input type="text" name="category" list="cats" value="<?= $edit ? e($edit->category) : '' ?>" placeholder="e.g. <?= e($stockCategory) ?>, Retail, Fees">
         </label>
         <label class="wide">Note
             <input type="text" name="note" value="<?= $edit ? e($edit->note) : '' ?>" placeholder="optional">
@@ -100,7 +101,7 @@ use function Monster\accountSelect;
         if (!isNaN(unit) && amt) {
             amt.value = (unit * n).toFixed(2);
         }
-        if (cat && cat.value.trim() === '') cat.value = isExpense ? 'Wholesale' : 'Retail';
+        if (cat && cat.value.trim() === '') cat.value = isExpense ? (form.getAttribute('data-stock-category') || 'Stock') : 'Retail';
     }
     document.addEventListener('change', function(e) {
         if (e.target.matches('select[name="itemId"]')) {

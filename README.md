@@ -21,6 +21,7 @@ energy drinks. Hosted at **monster.warpstrand.com** (Caddy + PHP-FPM).
 - **Categories** (Settings, admins): add, rename or merge (every transaction
   using it is updated), and remove (its transactions move to another
   category). A backup is taken before any change that touches transactions.
+  Restocks are filed under **Stock**, and keep following it if it is renamed.
 - **Inventory** per can: stock levels, unit cost (weighted average across
   restocks), unit price, per-item profit, and a **discontinued** flag.
   Sales and expenses can be linked to an item to move stock automatically.

@@ -225,6 +225,7 @@ if ($uri === '/transactions') {
         'filters' => $filters, 'pager' => $paged,
         'accounts' => $app->accounts->active(), 'accountMap' => $app->accounts->map(),
         'categoryList' => $app->categories->all(),
+        'stockCategory' => $app->categories->stockCategory(),
     ]);
 }
 
@@ -447,6 +448,7 @@ if ($uri === '/settings') {
         'title' => 'Settings', 'user' => $user, 'isAdmin' => $isAdmin,
         'configured' => $app->auth->isConfigured(),
         'categoryUsage' => $isAdmin ? $app->categories->usage() : [],
+        'stockCategory' => $app->categories->stockCategory(),
         'restockDefaults' => [
             'safetyDays' => (int) ($app->storage->getSetting('safetyDays') ?? 7),
             'coverageDays' => (int) ($app->storage->getSetting('coverageDays') ?? 30),
@@ -1065,7 +1067,7 @@ if ($uri === '/inventory/restock' && $method === 'POST') {
             $t->id = bin2hex(random_bytes(12));
             $t->type = Transaction::TYPE_EXPENSE;
             $t->amount = $cost;
-            $t->category = $app->categories->ensure('Wholesale');
+            $t->category = $app->categories->ensure($app->categories->stockCategory());
             $t->note = 'Restock ' . $qty . ' × ' . itemLabel($item);
             $t->date = date('Y-m-d');
             $t->createdAt = time();

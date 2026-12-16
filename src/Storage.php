@@ -217,7 +217,7 @@ SQL);
      * out of backups and never overwritten by a restore. This is an allowlist so
      * a newly added sensitive setting is excluded by default.
      */
-    public const BACKUP_SETTINGS = ['categories', 'safetyDays', 'coverageDays', 'lookbackDays'];
+    public const BACKUP_SETTINGS = ['categories', 'stockCategory', 'safetyDays', 'coverageDays', 'lookbackDays'];
 
     /**
      * Serialize the business data as a plain array. Used by Backup to produce

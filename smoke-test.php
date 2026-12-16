@@ -872,6 +872,23 @@ $repCats = curl("$base/report?from=2026-09-01&to=2026-09-30", $cookie);
 assertHas($repCats, 'Supplies', 'expenses by category reflects the moved transactions');
 assertHas($repCats, 'Compared with Aug 1 – Aug 31', 'September is compared with all of August');
 
+// 18b) STOCK CATEGORY: restocks are filed under "Stock", and follow a rename.
+$lastRestockCat = static fn(\PDO $pdo): string => (string) $pdo->query("SELECT category FROM transactions WHERE note LIKE 'Restock %' ORDER BY createdAt DESC, rowid DESC LIMIT 1")->fetchColumn();
+$invPageS = curl("$base/inventory", $cookie);
+curl("$base/inventory/restock", $cookie, 'POST', ['csrf' => csrfOf($invPageS), 'id' => $invId2, 'qty' => '1', 'cost' => '14.00', 'accountId' => 'acct_bank']);
+assertHas($lastRestockCat($pdoCash) === 'Stock' ? 'ok' : '', 'ok', 'a restock is filed under "Stock"');
+assertHas(curl("$base/settings", $cookie), '<strong>Stock</strong> <span class="tag"', 'settings marks the restock category');
+// The live data still says "Wholesale": merging it into Stock is one rename.
+$mergeW = curl("$base/settings/categories/rename", $cookie, 'POST', ['csrf' => $csrfSet, 'name' => 'Wholesale', 'to' => 'stock']);
+assertHas($mergeW, 'Merged &quot;Wholesale&quot; into &quot;Stock&quot;', 'Wholesale merges into Stock');
+assertHas((int) $pdoCash->query("SELECT COUNT(*) FROM transactions WHERE category = 'Wholesale'")->fetchColumn() === 0 ? 'ok' : '', 'ok', 'no Wholesale entries remain after the merge');
+curl("$base/settings/categories/rename", $cookie, 'POST', ['csrf' => $csrfSet, 'name' => 'Stock', 'to' => 'Stock purchases']);
+curl("$base/inventory/restock", $cookie, 'POST', ['csrf' => csrfOf($invPageS), 'id' => $invId2, 'qty' => '1', 'cost' => '14.00', 'accountId' => 'acct_bank']);
+assertHas($lastRestockCat($pdoCash) === 'Stock purchases' ? 'ok' : '', 'ok', 'after renaming Stock, restocks use the new name');
+$setStock = curl("$base/settings", $cookie);
+assertMissing($setStock, '<strong>Stock</strong>', 'renaming the restock category does not bring the old name back');
+assertHas(curl("$base/transactions", $cookie), 'data-stock-category="Stock purchases"', 'a linked expense suggests the restock category');
+
 // 13) Member alice can log in and record a transaction.
 $jarA = tempnam(sys_get_temp_dir(), 'monster_alice_');
 $rA = curl("$base/login", $jarA, 'POST', ['user' => 'alice', 'pass' => 'alicepass1']);
@@ -1033,8 +1050,10 @@ assertHas($monApi, 'months', 'API /report/monthly returns months array');
 
 // Test /api/cash.
 $cashApi = json_decode(curl_with_token("$base/api/cash", $apiToken), true);
-assertHas(is_array($cashApi) && count($cashApi['accounts'] ?? []) === 4 && abs(($cashApi['total'] ?? 0) - 750) < 0.001
-    && abs(($cashApi['owed_to_owner'] ?? 0) - 190) < 0.001 ? 'ok' : '', 'ok', 'API /api/cash returns 4 accounts, total 750 (760 less the $10 of category-test expenses) and 190 owed to owner');
+// The total is checked against the in-process CashBook so later tests that move cash don't break it.
+$expectTotal = cashApp()->cash->totalCash();
+assertHas(is_array($cashApi) && count($cashApi['accounts'] ?? []) === 4 && abs(($cashApi['total'] ?? 0) - $expectTotal) < 0.001 && $expectTotal > 0
+    && abs(($cashApi['owed_to_owner'] ?? 0) - 190) < 0.001 ? 'ok' : '', 'ok', "API /api/cash returns 4 accounts, total $expectTotal and 190 owed to owner");
 
 // Test /api/inventory/:id.
 $invItem = curl("$base/inventory", $cookie);

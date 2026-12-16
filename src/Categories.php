@@ -16,10 +16,24 @@ namespace Monster;
 final class Categories
 {
     public const SETTING = 'categories';
-    public const DEFAULTS = ['Event', 'Fees', 'Retail', 'Shipping', 'Supplies', 'Wholesale'];
+    /** Setting: the category restocks are filed under. Follows renames. */
+    public const STOCK_SETTING = 'stockCategory';
+    public const STOCK_DEFAULT = 'Stock';
+    public const DEFAULTS = ['Event', 'Fees', 'Retail', 'Shipping', 'Stock', 'Supplies'];
     public const MAX_LENGTH = 60;
 
     public function __construct(private Storage $storage, private TransactionRepository $txns) {}
+
+    /**
+     * The category stock purchases are filed under: what the Restock button
+     * uses and what a linked expense suggests. "Stock" unless renamed.
+     */
+    public function stockCategory(): string
+    {
+        $v = $this->storage->getSetting(self::STOCK_SETTING);
+        $v = is_string($v) ? self::clean($v) : '';
+        return $v !== '' ? $v : self::STOCK_DEFAULT;
+    }
 
     /** Trimmed, single-spaced, at most MAX_LENGTH characters. */
     public static function clean(string $name): string
@@ -121,6 +135,9 @@ final class Categories
             $to = $existing;
         }
         $n = $this->txns->renameCategory($from, $to);
+        if ($from === $this->stockCategory()) {
+            $this->storage->setSetting(self::STOCK_SETTING, $to); // restocks follow the rename
+        }
         $saved = array_values(array_filter($this->saved(), static fn(string $c): bool => $c !== $from));
         if (!in_array($to, $saved, true)) {
             $saved[] = $to;
@@ -145,6 +162,9 @@ final class Categories
             }
             $moveTo = $this->ensure($moveTo);
             $n = $this->txns->renameCategory($name, $moveTo);
+            if ($name === $this->stockCategory()) {
+                $this->storage->setSetting(self::STOCK_SETTING, $moveTo);
+            }
         }
         $this->save(array_values(array_filter($this->saved(), static fn(string $c): bool => $c !== $name)));
         return $n;

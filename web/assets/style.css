@@ -216,3 +216,4 @@ a.stat-link:hover, a.stat-link.selected { border-color: var(--accent); }
     .chart .line { stroke-width: 3.5; }
     .barlist li { grid-template-columns: minmax(6rem, 38%) 1fr auto; gap: 0.5rem; }
 }
+.tag { display: inline-block; font-size: 0.7rem; font-weight: 600; padding: 0.05rem 0.45rem; border: 1px solid var(--border); border-radius: 999px; color: var(--muted); vertical-align: middle; text-transform: uppercase; letter-spacing: 0.03em; }

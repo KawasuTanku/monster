@@ -4,6 +4,7 @@ declare(strict_types=1);
 /** @var bool $configured */
 /** @var bool $isAdmin */
 /** @var array<string, array{count: int, sales: float, expenses: float}> $categoryUsage */
+/** @var string $stockCategory */
 use function Monster\e;
 use function Monster\money;
 use function Monster\csrfToken;
@@ -35,13 +36,13 @@ use function Monster\csrfToken;
 <?php if ($isAdmin): ?>
 <section class="card" id="categories">
     <h2>Categories</h2>
-    <p class="muted">The categories offered when you record a sale or expense. Renaming one updates every transaction that uses it; renaming to an existing name merges the two. A backup is taken before any change that touches transactions.</p>
+    <p class="muted">The categories offered when you record a sale or expense. Stock purchases from the Restock button go under the one marked <span class="tag">restocks</span>. Renaming one updates every transaction that uses it; renaming to an existing name merges the two. A backup is taken before any change that touches transactions.</p>
     <table class="table categories">
         <thead><tr><th>Category</th><th class="num">Used by</th><th class="num">Sales</th><th class="num">Expenses</th><th>Rename / merge</th><th>Remove</th></tr></thead>
         <tbody>
         <?php foreach ($categoryUsage as $name => $u): ?>
             <tr>
-                <td data-label="Category"><strong><?= e($name) ?></strong></td>
+                <td data-label="Category"><strong><?= e($name) ?></strong><?= $name === $stockCategory ? ' <span class="tag" title="The Restock button files stock purchases here. Renaming this category keeps that link.">restocks</span>' : '' ?></td>
                 <td class="num" data-label="Used by"><?= $u['count'] ?></td>
                 <td class="num" data-label="Sales"><?= $u['sales'] > 0 ? '$' . money($u['sales']) : '—' ?></td>
                 <td class="num" data-label="Expenses"><?= $u['expenses'] > 0 ? '$' . money($u['expenses']) : '—' ?></td>
