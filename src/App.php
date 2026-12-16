@@ -18,6 +18,9 @@ final class App
     public InventoryRepository $inv;
     public CustomerRepository $customers;
     public TabPaymentRepository $tabs;
+    public AccountRepository $accounts;
+    public CashEntryRepository $cashEntries;
+    public CashBook $cash;
     public Backup $backup;
 
     public function __construct(string $baseDir)
@@ -32,6 +35,9 @@ final class App
         $this->inv = new InventoryRepository($this->storage);
         $this->customers = new CustomerRepository($this->storage);
         $this->tabs = new TabPaymentRepository($this->storage);
+        $this->accounts = new AccountRepository($this->storage);
+        $this->cashEntries = new CashEntryRepository($this->storage);
+        $this->cash = new CashBook($this->accounts, $this->txns, $this->tabs, $this->cashEntries);
         $this->backup = new Backup($this->storage);
     }
 }

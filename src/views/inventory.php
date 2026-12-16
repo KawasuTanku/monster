@@ -8,6 +8,12 @@ use function Monster\trashIcon;
 use function Monster\money;
 use function Monster\csrfToken;
 use function Monster\moneyClass;
+/** @var list<\Monster\Account> $accounts active accounts */
+// Restocks are usually paid by bank: preselect the first bank account, if any.
+$restockAccount = '';
+foreach ($accounts as $acct) {
+    if ($acct->kind === \Monster\Account::KIND_BANK) { $restockAccount = $acct->id; break; }
+}
 ?>
 <h1>Inventory</h1>
 <p class="muted">Units are per can. Stock value = on-hand × unit cost.</p>
@@ -110,6 +116,7 @@ foreach ($items as $i) {
                 <?php $rf = 'restock-' . e($i->id); ?>
                 <td class="num restock-cost">
                     <input type="number" min="0" step="0.01" name="cost" form="<?= $rf ?>" value="<?= money($i->unitCost) ?>" class="cost" title="Cost per can for this restock (defaults to current cost)" aria-label="Restock cost per can">
+                    <?= \Monster\accountSelect($accounts, $restockAccount, false, 'form="' . $rf . '" class="restock-account" title="Paid from" aria-label="Restock paid from"') ?>
                 </td>
                 <td class="row-actions">
                     <a href="/inventory?edit=<?= e($i->id) ?>">edit</a>
@@ -166,6 +173,7 @@ foreach ($items as $i) {
                 <?php $rf = 'restock-' . e($i->id); ?>
                 <td class="num restock-cost">
                     <input type="number" min="0" step="0.01" name="cost" form="<?= $rf ?>" value="<?= money($i->unitCost) ?>" class="cost" title="Cost per can for this restock (defaults to current cost)" aria-label="Restock cost per can">
+                    <?= \Monster\accountSelect($accounts, $restockAccount, false, 'form="' . $rf . '" class="restock-account" title="Paid from" aria-label="Restock paid from"') ?>
                 </td>
                 <td class="row-actions">
                     <a href="/inventory?edit=<?= e($i->id) ?>">edit</a>

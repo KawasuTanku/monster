@@ -5,12 +5,15 @@ declare(strict_types=1);
 /** @var list<\Monster\TabPayment> $payments */
 /** @var float $balance */
 /** @var list<\Monster\InventoryItem> $items */
+/** @var list<\Monster\Account> $accounts active accounts */
+/** @var array<string, \Monster\Account> $accountMap every account by id */
 use function Monster\e;
 use function Monster\money;
 use function Monster\moneyClass;
 use function Monster\csrfToken;
 use function Monster\itemLabel;
 use function Monster\trashIcon;
+use function Monster\accountSelect;
 ?>
 <h1><?= e($customer->name) ?></h1>
 <?php if ($customer->note !== ''): ?><p class="muted"><?= e($customer->note) ?></p><?php endif; ?>
@@ -84,6 +87,9 @@ use function Monster\trashIcon;
             <label>Amount ($)
                 <input type="number" step="0.01" min="0" name="amount" required>
             </label>
+            <label>Paid into
+                <?= accountSelect($accounts) ?>
+            </label>
         </div>
         <div class="row">
             <label class="wide">Note
@@ -153,12 +159,13 @@ use function Monster\trashIcon;
     <p class="muted">No payments yet.</p>
 <?php else: ?>
     <table class="table">
-        <thead><tr><th>Date</th><th class="num">Amount</th><th>Note</th></tr></thead>
+        <thead><tr><th>Date</th><th class="num">Amount</th><th>Account</th><th>Note</th></tr></thead>
         <tbody>
         <?php foreach ($payments as $p): ?>
             <tr>
                 <td data-label="Date"><?= e($p->date) ?></td>
                 <td class="num" data-label="Amount">$<?= money($p->amount) ?></td>
+                <td class="muted" data-label="Account"><?= e(($accountMap[$p->accountId] ?? null)?->name ?? '—') ?></td>
                 <td class="muted" data-label="Note"><?= e($p->note) ?></td>
             </tr>
         <?php endforeach; ?>

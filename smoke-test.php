@@ -17,11 +17,41 @@ $cookie = tempnam(sys_get_temp_dir(), 'monster_cookie_');
 $testData = $root . '/data_test';
 putenv("MONSTER_DATA_DIR=$testData");
 
+// The server's request log goes to /dev/null: an unread pipe fills up and
+// stalls the server once enough requests have been logged.
 $descriptor = [
     0 => ['pipe', 'r'],
-    1 => ['pipe', 'w'],
-    2 => ['pipe', 'w'],
+    1 => ['file', '/dev/null', 'w'],
+    2 => ['file', '/dev/null', 'w'],
 ];
+
+/**
+ * Start `php -S` on $hostPort. The command is passed as an array so PHP runs
+ * directly, without a shell in between: proc_terminate() then stops the server
+ * itself instead of only a wrapper shell, which used to leave orphaned servers
+ * holding the port (and later runs silently testing against them). Refuses to
+ * start if something already listens on the port, and stops the server when
+ * the script exits, even on a fatal error.
+ */
+function startServer(string $hostPort, string $root, array $descriptor, ?array &$pipes)
+{
+    [$h, $p] = explode(':', $hostPort);
+    $busy = @fsockopen($h, (int) $p, $errno, $errstr, 0.3);
+    if ($busy) {
+        fclose($busy);
+        fwrite(STDERR, "FAIL: port $p is already in use (a leftover php -S?). Stop it and rerun.\n");
+        exit(1);
+    }
+    $proc = proc_open([PHP_BINARY, '-S', $hostPort, $root . '/web/index.php'], $descriptor, $pipes);
+    if (is_resource($proc)) {
+        register_shutdown_function(static function () use ($proc): void {
+            if (is_resource($proc) && (proc_get_status($proc)['running'] ?? false)) {
+                proc_terminate($proc);
+            }
+        });
+    }
+    return $proc;
+}
 // Recursively remove a directory tree (used to clear data/ before symlinking).
 function rmrf(string $dir): void
 {
@@ -46,7 +76,7 @@ rmrf($testData);
 @mkdir($testData, 0o750, true);
 symlink($testData, $root . '/data');
 
-$proc = proc_open(PHP_BINARY . " -S $host " . escapeshellarg($root . '/web/index.php'), $descriptor, $pipes);
+$proc = startServer($host, $root, $descriptor, $pipes);
 if (!is_resource($proc)) { fwrite(STDERR, "FAIL: could not start server\n"); exit(1); }
 
 // Wait for server to accept connections.
@@ -166,7 +196,7 @@ assertMissing($repRange, 'farmer market', 'date range drops 08-10 sale');
 
 // 6b) REGRESSION: CSV export returns a parseable CSV with the right rows.
 $csvAll = curl("$base/report/export", $cookie);
-assertHas($csvAll, 'Date,Type,Category,Amount,Signed,Note', 'export has CSV header');
+assertHas($csvAll, 'Date,Type,Category,Amount,Signed,Account,Note', 'export has CSV header');
 assertHas($csvAll, 'farmer market', 'export includes sale row');
 assertHas($csvAll, 'cases', 'export includes expense row');
 // Filtered export returns only the matching rows.
@@ -629,6 +659,145 @@ $tabDetail3 = curl("$base/tabs/" . $custId, $cookie);
 assertHas($tabDetail3, '$42.00', 'balance = $42.00 after $30 payment (72 - 30)');
 assertHas($tabDetail3, '$30.00', 'payment shows in payment history');
 
+// 17) CASH: money accounts, balances, transfers, owner money, counts, cash flow.
+require_once $root . '/vendor/autoload.php';
+/** Fresh in-process view of the store (the server writes the same SQLite file). */
+function cashApp(): \Monster\App { global $root; return new \Monster\App($root); }
+function cashBal(string $id): float {
+    $app = cashApp();
+    return $app->cash->balance($app->accounts->find($id));
+}
+function csrfOf(string $html): string { preg_match('/name="csrf" value="([^"]+)"/', $html, $m); return $m[1] ?? ''; }
+
+$cashPage = curl("$base/cash", $cookie);
+assertHas($cashPage, '<h1>Cash</h1>', 'admin can reach /cash');
+foreach (['Cash box', 'Bank', 'Venmo'] as $acctName) {
+    assertHas($cashPage, $acctName, "default account '$acctName' is seeded");
+}
+assertHas($cashPage, 'Start here', 'setup hint shows before opening balances are set');
+$csrfCash = csrfOf($cashPage);
+foreach ([['acct_cashbox', 'Cash box', 'cash', '100'], ['acct_bank', 'Bank', 'bank', '500'], ['acct_venmo', 'Venmo', 'app', '0']] as [$aid, $aname, $akind, $aopen]) {
+    curl("$base/cash/accounts/save", $cookie, 'POST', ['csrf' => $csrfCash, 'id' => $aid, 'name' => $aname,
+        'kind' => $akind, 'openingBalance' => $aopen, 'openingDate' => '2026-09-01']);
+}
+assertMissing(curl("$base/cash", $cookie), 'Start here', 'setup hint gone once opening balances are set');
+assertHas(abs(cashBal('acct_cashbox') - 100) < 0.001 ? 'ok' : '', 'ok', 'cash box starts at its opening balance (100)');
+
+$txnPageC = curl("$base/transactions", $cookie);
+assertHas($txnPageC, 'name="accountId"', 'transaction form has an account picker');
+$csrfC = csrfOf($txnPageC);
+curl("$base/transactions/save", $cookie, 'POST', ['csrf' => $csrfC, 'id' => '', 'type' => 'sale', 'amount' => '40.00',
+    'date' => '2026-09-02', 'category' => 'Retail', 'note' => 'cash sale', 'accountId' => 'acct_cashbox']);
+curl("$base/transactions/save", $cookie, 'POST', ['csrf' => $csrfC, 'id' => '', 'type' => 'sale', 'amount' => '999.00',
+    'date' => '2026-08-30', 'category' => 'Retail', 'note' => 'before opening', 'accountId' => 'acct_cashbox']);
+curl("$base/transactions/save", $cookie, 'POST', ['csrf' => $csrfC, 'id' => '', 'type' => 'expense', 'amount' => '60.00',
+    'date' => '2026-09-02', 'category' => 'Wholesale', 'note' => 'bank expense', 'accountId' => 'acct_bank']);
+curl("$base/transactions/save", $cookie, 'POST', ['csrf' => $csrfC, 'id' => '', 'type' => 'sale', 'amount' => '5.00',
+    'date' => '2026-09-02', 'category' => 'Retail', 'note' => 'bogus account', 'accountId' => 'acct_nope']);
+assertHas(abs(cashBal('acct_cashbox') - 140) < 0.001 ? 'ok' : '', 'ok', 'sale adds to cash box; entry dated before opening is ignored (140)');
+assertHas(abs(cashBal('acct_bank') - 440) < 0.001 ? 'ok' : '', 'ok', 'expense comes out of bank (440)');
+$pdoCash = new \PDO('sqlite:' . $root . '/data/db.sqlite');
+$bogus = $pdoCash->query("SELECT accountId FROM transactions WHERE note = 'bogus account'")->fetchColumn();
+assertHas($bogus === '' ? 'ok' : '', 'ok', 'an unknown account id is not stored');
+assertHas(curl("$base/transactions", $cookie), '>Cash box</td>', 'transactions list shows the account');
+
+$netBefore = cashApp()->txns->summary()['net'];
+curl("$base/cash/transfer", $cookie, 'POST', ['csrf' => $csrfCash, 'accountId' => 'acct_cashbox', 'toAccountId' => 'acct_bank',
+    'amount' => '50', 'date' => '2026-09-03', 'note' => 'deposit']);
+$sameAcct = curl("$base/cash/transfer", $cookie, 'POST', ['csrf' => $csrfCash, 'accountId' => 'acct_bank', 'toAccountId' => 'acct_bank',
+    'amount' => '10', 'date' => '2026-09-03']);
+assertHas($sameAcct, 'Pick two different accounts', 'transfer to the same account is refused');
+assertHas(abs(cashBal('acct_cashbox') - 90) < 0.001 && abs(cashBal('acct_bank') - 490) < 0.001 ? 'ok' : '', 'ok', 'transfer moves 50 from cash box to bank (90 / 490)');
+curl("$base/cash/owner", $cookie, 'POST', ['csrf' => $csrfCash, 'direction' => 'in', 'accountId' => 'acct_venmo',
+    'amount' => '200', 'date' => '2026-09-03', 'note' => 'startup money']);
+curl("$base/cash/owner", $cookie, 'POST', ['csrf' => $csrfCash, 'direction' => 'out', 'accountId' => 'acct_bank',
+    'amount' => '25', 'date' => '2026-09-03']);
+assertHas(abs(cashBal('acct_venmo') - 200) < 0.001 && abs(cashBal('acct_bank') - 465) < 0.001 ? 'ok' : '', 'ok', 'owner money in / draw move balances (venmo 200, bank 465)');
+
+// Tab payment into Venmo; a tab charge never gets an account even if one is posted.
+$tdC = curl("$base/tabs/" . $custId, $cookie);
+assertHas($tdC, 'Paid into', 'tab payment form has an account picker');
+curl("$base/tabs/" . $custId . "/payment", $cookie, 'POST', ['csrf' => csrfOf($tdC), 'date' => '2026-09-04',
+    'amount' => '30.00', 'note' => 'venmo payment', 'accountId' => 'acct_venmo']);
+assertHas(abs(cashBal('acct_venmo') - 230) < 0.001 ? 'ok' : '', 'ok', 'tab payment lands in venmo (230)');
+curl("$base/tabs/" . $custId . "/charge", $cookie, 'POST', ['csrf' => csrfOf($tdC), 'date' => '2026-09-04',
+    'amount' => '12.00', 'category' => 'Retail', 'note' => 'tab charge no cash', 'accountId' => 'acct_cashbox']);
+$chargeAcct = $pdoCash->query("SELECT accountId FROM transactions WHERE note = 'tab charge no cash'")->fetchColumn();
+assertHas($chargeAcct === '' ? 'ok' : '', 'ok', 'a tab charge moves no cash (no account stored)');
+assertHas(abs(cashBal('acct_cashbox') - 90) < 0.001 ? 'ok' : '', 'ok', 'cash box unchanged by a tab charge (90)');
+
+// Count: 85 counted vs 90 expected -> short 5, balance corrected to 85.
+$countResp = curl("$base/cash/count", $cookie, 'POST', ['csrf' => $csrfCash, 'accountId' => 'acct_cashbox',
+    'counted' => '85', 'date' => '2026-09-05']);
+assertHas($countResp, 'short by $5.00', 'count reports a $5 shortage');
+assertHas(abs(cashBal('acct_cashbox') - 85) < 0.001 ? 'ok' : '', 'ok', 'count corrects the cash box to 85');
+$matchResp = curl("$base/cash/count", $cookie, 'POST', ['csrf' => $csrfCash, 'accountId' => 'acct_bank',
+    'counted' => '465', 'date' => '2026-09-05']);
+assertHas($matchResp, 'Bank matches', 'a matching count says so');
+$netAfter = cashApp()->txns->summary()['net'];
+// Only the $12 tab charge is revenue; transfers, owner money and counts are not.
+assertHas(abs($netAfter - $netBefore - 12) < 0.001 ? 'ok' : '', 'ok', "only the \$12 tab charge changed profit, not transfers, owner money or counts ($netBefore -> $netAfter)");
+
+$dashC = curl("$base/dashboard", $cookie);
+assertHas($dashC, 'Total cash', 'dashboard shows total cash');
+assertHas($dashC, '$780.00', 'dashboard total cash = 85 + 465 + 230 = 780');
+$ledgerPage = curl("$base/cash?account=acct_cashbox", $cookie);
+assertHas($ledgerPage, 'Count: $85.00 (short $5.00)', 'cash box history shows the count');
+assertHas($ledgerPage, 'Transfer to Bank', 'cash box history shows the transfer');
+assertMissing($ledgerPage, 'before opening', 'cash box history leaves out entries before the opening date');
+
+$flowSep = cashApp()->cash->cashFlow(['from' => '2026-09-01', 'to' => '2026-09-30'])['totals'];
+assertHas(abs($flowSep['net'] - 185) < 0.001 ? 'ok' : '', 'ok', 'September cash flow net = 45 + 30 + 200 - 60 - 25 - 5 = 185 (untagged sales still count) (got ' . $flowSep['net'] . ')');
+assertHas(abs($flowSep['tabPayments'] - 30) < 0.001 && abs($flowSep['sales'] - 45) < 0.001 ? 'ok' : '', 'ok', 'cash flow counts paid tabs, not tab charges');
+assertHas(curl("$base/cash?from=2026-09-01&to=2026-09-30", $cookie), 'Sep 2026', 'cash flow table shows the month');
+
+$csvC = curl("$base/report/export", $cookie);
+assertHas($csvC, 'Date,Type,Category,Amount,Signed,Account,Note', 'CSV export has an Account column');
+
+// Accounts: in-use account cannot be deleted; archive hides it from new entries; unused one can be deleted.
+$delResp = curl("$base/cash/accounts/delete", $cookie, 'POST', ['csrf' => $csrfCash, 'id' => 'acct_cashbox']);
+assertHas($delResp, 'cannot be deleted', 'an account with entries cannot be deleted');
+curl("$base/cash/accounts/save", $cookie, 'POST', ['csrf' => $csrfCash, 'id' => 'acct_venmo', 'name' => 'Venmo', 'kind' => 'app',
+    'openingBalance' => '0', 'openingDate' => '2026-09-01', 'archived' => '1']);
+assertMissing(curl("$base/transactions", $cookie), 'value="acct_venmo"', 'archived account is not offered for new entries');
+assertHas(curl("$base/cash", $cookie), 'Venmo (archived)', 'archived account with money still shows its balance');
+curl("$base/cash/accounts/save", $cookie, 'POST', ['csrf' => $csrfCash, 'id' => 'acct_venmo', 'name' => 'Venmo', 'kind' => 'app',
+    'openingBalance' => '0', 'openingDate' => '2026-09-01']);
+curl("$base/cash/accounts/save", $cookie, 'POST', ['csrf' => $csrfCash, 'id' => '', 'name' => 'Cash App', 'kind' => 'app',
+    'openingBalance' => '0', 'openingDate' => '']);
+$newId = $pdoCash->query("SELECT id FROM accounts WHERE name = 'Cash App'")->fetchColumn();
+assertHas($newId ? 'ok' : '', 'ok', 'admin can add an account');
+curl("$base/cash/accounts/delete", $cookie, 'POST', ['csrf' => $csrfCash, 'id' => (string) $newId]);
+$gone = $pdoCash->query("SELECT COUNT(*) FROM accounts WHERE name = 'Cash App'")->fetchColumn();
+assertHas((int) $gone === 0 ? 'ok' : '', 'ok', 'an unused account can be deleted');
+
+// Backups carry accounts + cash entries; restoring rolls cash back.
+$bkPage = curl("$base/backup", $cookie);
+curl("$base/backup/create", $cookie, 'POST', ['csrf' => csrfOf($bkPage)]);
+$bkFiles = glob($root . '/data/backups/monster-*.json') ?: [];
+usort($bkFiles, static fn($a, $b) => filemtime($b) <=> filemtime($a) ?: strcmp($b, $a));
+$bkDump = json_decode((string) file_get_contents($bkFiles[0] ?? ''), true);
+assertHas(isset($bkDump['accounts'], $bkDump['cash_entries']) && count($bkDump['cash_entries']) === 5 ? 'ok' : '', 'ok', 'backup includes accounts and the 5 cash entries');
+curl("$base/cash/transfer", $cookie, 'POST', ['csrf' => $csrfCash, 'accountId' => 'acct_bank', 'toAccountId' => 'acct_cashbox',
+    'amount' => '10', 'date' => '2026-09-06']);
+assertHas(abs(cashBal('acct_cashbox') - 95) < 0.001 ? 'ok' : '', 'ok', 'transfer after backup moves 10 into cash box (95)');
+curl("$base/backup/restore", $cookie, 'POST', ['csrf' => csrfOf($bkPage), 'file' => basename($bkFiles[0] ?? '')]);
+assertHas(abs(cashBal('acct_cashbox') - 85) < 0.001 ? 'ok' : '', 'ok', 'restore rolls the cash box back to 85');
+
+// A pre-accounts (v2) backup keeps the current accounts and loads rows that lack accountId.
+$tmpDb = tempnam(sys_get_temp_dir(), 'monster_v2_') . '.sqlite';
+$st = new \Monster\Storage($tmpDb);
+$st->put('accounts', ['id' => 'acct_cashbox', 'openingBalance' => 42.0]);
+$st->put('cash_entries', ['id' => 'c1', 'kind' => 'owner_in', 'accountId' => 'acct_cashbox', 'amount' => 5.0, 'date' => '2026-01-01', 'createdAt' => 1]);
+$st->loadDump(['format' => 'monster-backup', 'version' => 2, 'inventory' => [], 'customers' => [],
+    'transactions' => [['id' => 't1', 'type' => 'sale', 'amount' => 5, 'category' => '', 'note' => '', 'date' => '2026-01-01', 'createdAt' => 1, 'itemId' => '', 'qty' => 1, 'customerId' => '']],
+    'tab_payments' => [['id' => 'p1', 'customerId' => 'c', 'amount' => 1, 'date' => '2026-01-01', 'note' => '', 'createdAt' => 1]]]);
+assertHas(count($st->getList('transactions')) === 1 && count($st->getList('tab_payments')) === 1 ? 'ok' : '', 'ok', 'v2 backup rows without accountId restore');
+assertHas(($st->find('accounts', 'acct_cashbox')['openingBalance'] ?? null) === 42.0 ? 'ok' : '', 'ok', 'v2 restore keeps the current accounts');
+assertHas($st->getList('cash_entries') === [] ? 'ok' : '', 'ok', 'v2 restore clears cash entries newer than the backup');
+unset($st);
+foreach (glob($tmpDb . '*') ?: [] as $f) { @unlink($f); }
+
 // 13) Member alice can log in and record a transaction.
 $jarA = tempnam(sys_get_temp_dir(), 'monster_alice_');
 $rA = curl("$base/login", $jarA, 'POST', ['user' => 'alice', 'pass' => 'alicepass1']);
@@ -648,6 +817,14 @@ assertHas($repA, 'alice sale', 'member alice transaction visible on report');
 // 14) Member alice is blocked from /users (admin-only).
 $rBlock = curl("$base/users", $jarA);
 assertHas($rBlock, 'Forbidden', 'member blocked from /users');
+
+// 14-cash) A member can record cash entries but not add or edit accounts.
+$cashA = curl("$base/cash", $jarA);
+assertMissing($cashA, 'id="account-form"', 'member does not see account management');
+curl("$base/cash/accounts/save", $jarA, 'POST', ['csrf' => csrfOf($cashA), 'id' => '', 'name' => 'Hacked', 'kind' => 'cash']);
+curl("$base/cash/accounts/save", $jarA, 'POST', ['csrf' => csrfOf($cashA), 'id' => 'acct_bank', 'name' => 'Renamed', 'kind' => 'bank']);
+$acctNames = $pdoCash->query('SELECT name FROM accounts')->fetchAll(\PDO::FETCH_COLUMN);
+assertHas(!in_array('Hacked', $acctNames, true) && in_array('Bank', $acctNames, true) ? 'ok' : '', 'ok', 'member cannot add or rename accounts');
 
 // 14a) SECURITY: a member must not be able to wipe all transactions.
 $setA = curl("$base/settings", $jarA);
@@ -772,6 +949,10 @@ assertHas($sumApi, 'net', 'API /report/summary returns net');
 $monApi = curl_with_token("$base/api/report/monthly", $apiToken);
 assertHas($monApi, 'months', 'API /report/monthly returns months array');
 
+// Test /api/cash.
+$cashApi = json_decode(curl_with_token("$base/api/cash", $apiToken), true);
+assertHas(is_array($cashApi) && count($cashApi['accounts'] ?? []) === 3 && abs(($cashApi['total'] ?? 0) - 780) < 0.001 ? 'ok' : '', 'ok', 'API /api/cash returns 3 accounts and total 780');
+
 // Test /api/inventory/:id.
 $invItem = curl("$base/inventory", $cookie);
 preg_match('/href="\/inventory\?edit=([^"]+)"/', $invItem, $mInv);
@@ -809,7 +990,7 @@ $port2 = 8138;
 $host2 = "127.0.0.1:$port2";
 $base2 = "http://$host2";
 $cookie2 = tempnam(sys_get_temp_dir(), 'monster_mig_');
-$proc2 = proc_open(PHP_BINARY . " -S $host2 " . escapeshellarg($root . '/web/index.php'), $descriptor, $pipes2);
+$proc2 = startServer($host2, $root, $descriptor, $pipes2);
 $ok2 = false;
 for ($i = 0; $i < 40; $i++) {
     $c = @fsockopen('127.0.0.1', $port2, $errno, $errstr, 0.3);

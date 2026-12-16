@@ -5,12 +5,15 @@ declare(strict_types=1);
 /** @var list<\Monster\InventoryItem> $items */
 /** @var array{type?: string, category?: string, from?: string, to?: string, q?: string, page?: int} $filters */
 /** @var array{items: list<\Monster\Transaction>, total: int, page: int, perPage: int, pages: int} $pager */
+/** @var list<\Monster\Account> $accounts active accounts */
+/** @var array<string, \Monster\Account> $accountMap every account by id */
 use function Monster\e;
 use function Monster\money;
 use function Monster\moneyClass;
 use function Monster\csrfToken;
 use function Monster\itemLabel;
 use function Monster\trashIcon;
+use function Monster\accountSelect;
 ?>
 <h1>Transactions</h1>
 
@@ -30,6 +33,15 @@ use function Monster\trashIcon;
         <label>Date
             <input type="date" name="date" required value="<?= $edit ? e($edit->date) : date('Y-m-d') ?>">
         </label>
+        <?php if ($edit && $edit->customerId !== ''): ?>
+            <label>Account
+                <input type="text" value="Tab (cash comes in when paid)" disabled>
+            </label>
+        <?php else: ?>
+            <label>Account
+                <?= accountSelect($accounts, $edit ? $edit->accountId : '', $edit !== null, '', $edit ? ($accountMap[$edit->accountId] ?? null) : null) ?>
+            </label>
+        <?php endif; ?>
     </div>
     <div class="row">
         <label>Category
@@ -132,7 +144,7 @@ $base = '/transactions?' . http_build_query(array_filter([
 <?php else: ?>
     <?php $itemMap = []; foreach ($items as $it) { $itemMap[$it->id] = $it; } ?>
     <table class="table">
-        <thead><tr><th>Date</th><th>Type</th><th>Category</th><th class="num">Amount</th><th>Note</th><th></th></tr></thead>
+        <thead><tr><th>Date</th><th>Type</th><th>Category</th><th class="num">Amount</th><th>Account</th><th>Note</th><th></th></tr></thead>
         <tbody>
         <?php foreach ($txns as $t): ?>
             <tr>
@@ -140,7 +152,8 @@ $base = '/transactions?' . http_build_query(array_filter([
                 <td data-label="Type"><?= e($t->type) ?></td>
                 <td data-label="Category"><?= e($t->category) ?></td>
                 <td class="num" data-label="Amount"><span class="<?= moneyClass($t->signed()) ?>">$<?= money($t->amount) ?></span></td>
-                <td class="muted" data-label="Note"><?= e($t->note) ?><?= $t->itemId !== '' ? ' · ' . e(itemLabel($itemMap[$t->id] ?? null)) : '' ?></td>
+                <td class="muted" data-label="Account"><?= $t->customerId !== '' ? 'Tab' : e(($accountMap[$t->accountId] ?? null)?->name ?? '—') ?></td>
+                <td class="muted" data-label="Note"><?= e($t->note) ?><?= $t->itemId !== '' ? ' · ' . e(itemLabel($itemMap[$t->itemId] ?? null)) : '' ?></td>
                 <td class="row-actions">
                     <form method="post" action="/transactions/duplicate" class="inline">
                         <input type="hidden" name="csrf" value="<?= csrfToken() ?>">

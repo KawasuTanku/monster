@@ -139,44 +139,77 @@ CREATE TABLE IF NOT EXISTS tab_payments (
     note        TEXT NOT NULL DEFAULT '',
     createdAt   INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS accounts (
+    id             TEXT PRIMARY KEY,
+    name           TEXT NOT NULL DEFAULT '',
+    kind           TEXT NOT NULL DEFAULT 'cash',
+    openingBalance REAL NOT NULL DEFAULT 0,
+    openingDate    TEXT NOT NULL DEFAULT '',
+    archived       INTEGER NOT NULL DEFAULT 0,
+    sortOrder      INTEGER NOT NULL DEFAULT 0,
+    createdAt      INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS cash_entries (
+    id          TEXT PRIMARY KEY,
+    kind        TEXT NOT NULL,
+    accountId   TEXT NOT NULL DEFAULT '',
+    toAccountId TEXT NOT NULL DEFAULT '',
+    amount      REAL NOT NULL DEFAULT 0,
+    counted     REAL,
+    date        TEXT NOT NULL,
+    note        TEXT NOT NULL DEFAULT '',
+    createdAt   INTEGER NOT NULL DEFAULT 0
+);
 SQL);
 
-        // Idempotent migration: add customerId to transactions if missing.
-        $cols = $this->pdo->query('PRAGMA table_info(transactions)')->fetchAll();
-        $hasCustomerId = false;
-        foreach ($cols as $col) {
-            if ($col['name'] === 'customerId') {
-                $hasCustomerId = true;
-                break;
-            }
-        }
-        if (!$hasCustomerId) {
-            $this->pdo->exec('ALTER TABLE transactions ADD COLUMN customerId TEXT NOT NULL DEFAULT \'\'');
-        }
-
-        // Idempotent migration: add discontinued to inventory if missing.
-        $cols = $this->pdo->query('PRAGMA table_info(inventory)')->fetchAll();
-        $hasDiscontinued = false;
-        foreach ($cols as $col) {
-            if ($col['name'] === 'discontinued') {
-                $hasDiscontinued = true;
-                break;
-            }
-        }
-        if (!$hasDiscontinued) {
-            $this->pdo->exec('ALTER TABLE inventory ADD COLUMN discontinued INTEGER NOT NULL DEFAULT 0');
-        }
+        // Idempotent migrations for columns added after the first release.
+        $this->addColumnIfMissing('transactions', 'customerId', "TEXT NOT NULL DEFAULT ''");
+        $this->addColumnIfMissing('inventory', 'discontinued', 'INTEGER NOT NULL DEFAULT 0');
+        // Money accounts: existing rows get '' (no account), so entries recorded
+        // before accounts existed never change an account's balance.
+        $this->addColumnIfMissing('transactions', 'accountId', "TEXT NOT NULL DEFAULT ''");
+        $this->addColumnIfMissing('tab_payments', 'accountId', "TEXT NOT NULL DEFAULT ''");
 
         // Import a legacy JSON store if present and the DB is empty.
         $legacyJson = dirname($this->file) . '/db.json';
         if (is_file($legacyJson) && $this->isEmpty()) {
             $this->importLegacyJson($legacyJson);
         }
+
+        $this->seedDefaultAccounts();
+    }
+
+    private function addColumnIfMissing(string $table, string $column, string $definition): void
+    {
+        foreach ($this->pdo->query("PRAGMA table_info($table)")->fetchAll() as $col) {
+            if ($col['name'] === $column) {
+                return;
+            }
+        }
+        $this->pdo->exec("ALTER TABLE $table ADD COLUMN $column $definition");
+    }
+
+    /**
+     * Give a store with no money accounts the three the business uses. They
+     * start at a zero opening balance; the owner sets the real amounts on the
+     * Cash page. Runs again only if every account is gone.
+     */
+    private function seedDefaultAccounts(): void
+    {
+        if ((int) $this->pdo->query('SELECT COUNT(*) FROM accounts')->fetchColumn() > 0) {
+            return;
+        }
+        $stmt = $this->pdo->prepare('INSERT INTO accounts (id, name, kind, openingBalance, openingDate, archived, sortOrder, createdAt)
+            VALUES (?, ?, ?, 0, \'\', 0, ?, ?)');
+        $defaults = [['acct_cashbox', 'Cash box', 'cash'], ['acct_bank', 'Bank', 'bank'], ['acct_venmo', 'Venmo', 'app']];
+        foreach ($defaults as $i => [$id, $name, $kind]) {
+            $stmt->execute([$id, $name, $kind, $i + 1, time()]);
+        }
     }
 
     /** Backup file format marker and version written by exportDump(). */
     public const DUMP_FORMAT = 'monster-backup';
-    public const DUMP_VERSION = 2;
+    public const DUMP_VERSION = 3;
 
     /**
      * Settings that are business data and travel with a backup. Everything else
@@ -212,6 +245,8 @@ SQL);
             'settings' => $settings,
             'customers' => $this->getList('customers'),
             'tab_payments' => $this->getList('tab_payments'),
+            'accounts' => $this->getList('accounts'),
+            'cash_entries' => $this->getList('cash_entries'),
         ];
     }
 
@@ -222,14 +257,19 @@ SQL);
      * Users and non-business settings (API token, throttle) are never touched,
      * so restoring cannot lock anyone out. Older full backups that still carry
      * a `users` list or an apiToken are accepted, but those parts are ignored.
+     *
+     * A backup from before money accounts existed (no `accounts` key) keeps the
+     * current accounts and their opening balances, and clears cash entries,
+     * which are newer than anything in that backup.
      * @param array<string, mixed> $dump
      */
     public function loadDump(array $dump): void
     {
-        $txCols = ['id', 'type', 'amount', 'category', 'note', 'date', 'createdAt', 'itemId', 'qty', 'customerId'];
+        $txCols = self::TX_COLS;
         $invCols = ['id', 'sku', 'name', 'variant', 'qtyOnHand', 'unitCost', 'unitPrice', 'reorderAt', 'discontinued', 'supplier', 'createdAt', 'updatedAt'];
         $custCols = ['id', 'name', 'note', 'createdAt'];
-        $payCols = ['id', 'customerId', 'amount', 'date', 'note', 'createdAt'];
+        $payCols = self::PAY_COLS;
+        $hasAccounts = is_array($dump['accounts'] ?? null);
 
         $settings = is_array($dump['settings'] ?? null) ? $dump['settings'] : [];
 
@@ -243,6 +283,12 @@ SQL);
             $this->insertRows('inventory', $invCols, $dump['inventory'] ?? []);
             $this->insertRows('customers', $custCols, $dump['customers'] ?? []);
             $this->insertRows('tab_payments', $payCols, $dump['tab_payments'] ?? []);
+            $this->pdo->exec('DELETE FROM cash_entries');
+            if ($hasAccounts) {
+                $this->pdo->exec('DELETE FROM accounts');
+                $this->insertRows('accounts', self::ACCOUNT_COLS, $dump['accounts']);
+            }
+            $this->insertRows('cash_entries', self::CASH_COLS, $dump['cash_entries'] ?? []);
             $del = $this->pdo->prepare('DELETE FROM settings WHERE key = ?');
             foreach (self::BACKUP_SETTINGS as $key) {
                 if (array_key_exists($key, $settings)) {
@@ -256,7 +302,13 @@ SQL);
             $this->pdo->exec('ROLLBACK');
             throw $e;
         }
+        $this->seedDefaultAccounts();
     }
+
+    private const TX_COLS = ['id', 'type', 'amount', 'category', 'note', 'date', 'createdAt', 'itemId', 'qty', 'customerId', 'accountId'];
+    private const PAY_COLS = ['id', 'customerId', 'amount', 'date', 'note', 'createdAt', 'accountId'];
+    private const ACCOUNT_COLS = ['id', 'name', 'kind', 'openingBalance', 'openingDate', 'archived', 'sortOrder', 'createdAt'];
+    private const CASH_COLS = ['id', 'kind', 'accountId', 'toAccountId', 'amount', 'counted', 'date', 'note', 'createdAt'];
 
     private function isEmpty(): bool
     {
@@ -286,11 +338,11 @@ SQL);
             return;
         }
 
-        $txCols = ['id', 'type', 'amount', 'category', 'note', 'date', 'createdAt', 'itemId', 'qty', 'customerId'];
+        $txCols = self::TX_COLS;
         $invCols = ['id', 'sku', 'name', 'variant', 'qtyOnHand', 'unitCost', 'unitPrice', 'reorderAt', 'discontinued', 'supplier', 'createdAt', 'updatedAt'];
         $userCols = ['id', 'username', 'password_hash', 'role', 'createdAt'];
         $custCols = ['id', 'name', 'note', 'createdAt'];
-        $payCols = ['id', 'customerId', 'amount', 'date', 'note', 'createdAt'];
+        $payCols = self::PAY_COLS;
 
         $this->insertRows('transactions', $txCols, $data['transactions'] ?? []);
         $this->insertRows('inventory', $invCols, $data['inventory'] ?? []);
@@ -315,18 +367,24 @@ SQL);
         if (!is_array($rows) || $rows === []) {
             return;
         }
-        $colList = implode(', ', $cols);
-        $placeholders = implode(', ', array_fill(0, count($cols), '?'));
-        $stmt = $this->pdo->prepare("INSERT OR REPLACE INTO $table ($colList) VALUES ($placeholders)");
+        // Only the columns a row actually carries are written, so a row from an
+        // older backup that lacks a newer column (e.g. accountId) gets the
+        // column's default instead of a NULL that NOT NULL would reject.
+        $stmts = [];
         foreach ($rows as $row) {
             if (!is_array($row)) {
                 continue;
             }
-            $values = [];
-            foreach ($cols as $c) {
-                $values[] = $row[$c] ?? null;
+            $present = array_values(array_filter($cols, static fn(string $c): bool => array_key_exists($c, $row) && $row[$c] !== null));
+            if ($present === []) {
+                continue;
             }
-            $stmt->execute($values);
+            $sig = implode(',', $present);
+            if (!isset($stmts[$sig])) {
+                $placeholders = implode(', ', array_fill(0, count($present), '?'));
+                $stmts[$sig] = $this->pdo->prepare("INSERT OR REPLACE INTO $table ($sig) VALUES ($placeholders)");
+            }
+            $stmts[$sig]->execute(array_map(static fn(string $c) => $row[$c], $present));
         }
     }
 
@@ -428,7 +486,7 @@ SQL);
     private function tableFor(string $key): string
     {
         return match ($key) {
-            'transactions', 'inventory', 'users', 'customers', 'tab_payments' => $key,
+            'transactions', 'inventory', 'users', 'customers', 'tab_payments', 'accounts', 'cash_entries' => $key,
             default => throw new \InvalidArgumentException("Unknown collection: $key"),
         };
     }
@@ -436,12 +494,12 @@ SQL);
     /** Cast SQLite numeric columns back to the int/float the app expects. */
     private function normalize(array $row): array
     {
-        foreach (['amount', 'unitCost', 'unitPrice', 'qty'] as $f) {
+        foreach (['amount', 'unitCost', 'unitPrice', 'qty', 'openingBalance', 'counted'] as $f) {
             if (isset($row[$f]) && is_numeric($row[$f])) {
                 $row[$f] = (float) $row[$f];
             }
         }
-        foreach (['createdAt', 'updatedAt', 'qtyOnHand', 'reorderAt'] as $i) {
+        foreach (['createdAt', 'updatedAt', 'qtyOnHand', 'reorderAt', 'archived', 'sortOrder'] as $i) {
             if (isset($row[$i]) && is_numeric($row[$i])) {
                 $row[$i] = (int) $row[$i];
             }

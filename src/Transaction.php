@@ -31,6 +31,9 @@ final class Transaction
     public string $customerId = '';
     /** Units moved for item-linked transactions (cans). Defaults to 1.0. */
     public float $qty = 1.0;
+    /** Money account the cash went into / came out of, or '' when untracked
+     *  (older entries, and tab charges, which move no cash until paid). */
+    public string $accountId = '';
 
     /**
      * @param array<string, mixed> $row
@@ -48,6 +51,7 @@ final class Transaction
         $t->itemId = (string) ($row['itemId'] ?? '');
         $t->customerId = (string) ($row['customerId'] ?? '');
         $t->qty = (float) ($row['qty'] ?? 1);
+        $t->accountId = (string) ($row['accountId'] ?? '');
         return $t;
     }
 
@@ -65,6 +69,7 @@ final class Transaction
             'itemId' => $this->itemId,
             'customerId' => $this->customerId,
             'qty' => round($this->qty, 4),
+            'accountId' => $this->accountId,
         ];
     }
 

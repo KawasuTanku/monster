@@ -20,6 +20,13 @@ energy drinks. Hosted at **monster.warpstrand.com** (Caddy + PHP-FPM).
   threshold or on recent **sales velocity** (safety / coverage / lookback days
   set in Settings).
 - **Tabs**: customers who pay later; charges, payments and running balance.
+- **Cash** (`/cash`): money accounts (Cash box, Bank, Venmo by default) with
+  opening balances, so you see how much money you have and where. Sales,
+  expenses, restocks and tab payments are tagged with an account; transfers
+  between accounts, the owner's own money in/out, and **cash counts** (enter
+  what is really there; the difference is recorded and the balance corrected)
+  never touch profit. Per-account history and a monthly **cash-flow** table.
+  Tab charges move no cash until they are paid.
 - **Backups**: automatic daily and manual snapshots of the business data, with
   download, upload, restore and delete (admins only).
 - **Read-only JSON API** with a bearer token (see [API](#api)).
@@ -41,6 +48,8 @@ monster/
 │   ├── Transaction*.php    # sales/expenses + repository
 │   ├── Inventory*.php      # stock items + repository
 │   ├── Customer*.php, TabPayment*.php   # tabs
+│   ├── Account*.php, CashEntry*.php     # money accounts, transfers, counts
+│   ├── CashBook.php        # balances, account history, cash flow
 │   ├── Pdf.php, ReportPdf.php           # dependency-free PDF export
 │   ├── helpers.php         # escaping, CSRF, flash, security headers, CSV/SVG helpers
 │   └── views/              # page templates + layout
@@ -172,6 +181,7 @@ creates or regenerates the token in **Settings**. All endpoints are `GET`:
 | `/api/inventory/{id}` | one item |
 | `/api/report/summary` | revenue, expenses, net, per-category totals |
 | `/api/report/monthly` | monthly ROI series |
+| `/api/cash` | balance of each money account and the total |
 | `/api/stats` | low-stock count, stock value, transactions in the last 7 days |
 
 `monster-status.sh` prints revenue, net profit and the low-stock count. Put the

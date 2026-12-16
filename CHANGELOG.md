@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Cash tracking** (`/cash`): money accounts (Cash box, Bank, Venmo seeded)
+  with an opening balance as of a date; sales, expenses, restocks and tab
+  payments carry an account; transfers, owner money in / draws and cash counts
+  (with over/short adjustment) as entries that never affect profit; per-account
+  history, monthly cash flow, cash cards on the dashboard, an Account column in
+  the CSV export and `GET /api/cash`. Backups (format version 3) include
+  accounts and cash entries; restoring an older backup keeps the current
+  accounts.
 - **Tabs**: customers who pay later, with charges (optionally linked to an
   inventory item), payments and a running balance; receivables on the dashboard.
 - **Read-only JSON API** (`/api/inventory`, `/api/inventory/low`,
@@ -57,6 +65,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CSRF check on logout; CSRF token rotated on login.
 
 ### Fixed
+- Transactions list: the linked inventory item's name now shows (it was looked
+  up by the transaction id instead of the item id).
+- Restoring a backup whose rows lack a newer column no longer fails on the
+  NOT NULL constraint; the column's default is used.
+- `smoke-test.php` now runs `php -S` without a shell in between and stops it on
+  exit, even after a fatal error, and refuses to run if its port is taken.
+  Before, `proc_terminate()` only killed the wrapper shell and left orphaned
+  servers holding ports 8137/8138, which later runs then tested against.
 - Expired session files in `data/sessions/` are now cleaned up (Ubuntu's PHP
   cleanup cron never covered the app's own session directory).
 

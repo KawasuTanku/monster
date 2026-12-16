@@ -245,3 +245,30 @@ function roiChartSvg(array $points): string
 </svg>
 SVG;
 }
+
+/**
+ * <select> of money accounts. With $allowNone the first option is "no account"
+ * (value ''), which is also what an untagged entry shows when edited; without
+ * it the first account is preselected. $extraAttrs is trusted markup from the
+ * calling view (e.g. a form="…" attribute), never user input.
+ *
+ * @param list<\Monster\Account> $accounts
+ */
+function accountSelect(array $accounts, string $selected = '', bool $allowNone = false, string $extraAttrs = '', ?\Monster\Account $current = null): string
+{
+    $html = '<select name="accountId"' . ($extraAttrs !== '' ? ' ' . $extraAttrs : '') . '>';
+    if ($allowNone) {
+        $html .= '<option value="">— no account —</option>';
+    }
+    $listed = false;
+    foreach ($accounts as $a) {
+        $sel = $a->id === $selected ? ' selected' : '';
+        $listed = $listed || $sel !== '';
+        $html .= '<option value="' . e($a->id) . '"' . $sel . '>' . e($a->name) . '</option>';
+    }
+    // An archived account an existing entry still uses stays selectable for it.
+    if (!$listed && $current !== null && $current->id === $selected && $selected !== '') {
+        $html .= '<option value="' . e($current->id) . '" selected>' . e($current->name) . ' (archived)</option>';
+    }
+    return $html . '</select>';
+}

@@ -12,6 +12,8 @@ use Monster\TransactionRepository;
 use Monster\InventoryItem;
 use Monster\Customer;
 use Monster\TabPayment;
+use Monster\Account;
+use Monster\CashEntry;
 
 // Session persistence. In FrankenPHP worker mode the default (per-process in-memory)
 // session handler does NOT survive across requests — a session written by one worker
@@ -102,6 +104,8 @@ $app->txns->clearCache();
 $app->inv->clearCache();
 $app->customers->clearCache();
 $app->tabs->clearCache();
+$app->accounts->clearCache();
+$app->cashEntries->clearCache();
 
 // Keep a daily snapshot so no cron job is required. This MUST run per request
 // (not at worker boot) or it would fire only once per worker process and go
@@ -194,6 +198,8 @@ if ($uri === '/' || $uri === '/dashboard') {
     return view('dashboard', [
         'title' => 'Dashboard', 'user' => $user, 'summary' => $summary, 'recent' => $recent, 'stockValue' => $app->inv->totalStockValue(), 'receivables' => round($receivables, 2),
         'lowItems' => $lowItems,
+        'cashBalances' => $app->cash->balances(),
+        'totalCash' => $app->cash->totalCash(),
     ]);
 }
 
@@ -216,6 +222,7 @@ if ($uri === '/transactions') {
         'title' => 'Transactions', 'user' => $user,
         'txns' => $paged['items'], 'edit' => $edit, 'items' => $items,
         'filters' => $filters, 'pager' => $paged,
+        'accounts' => $app->accounts->active(), 'accountMap' => $app->accounts->map(),
     ]);
 }
 
@@ -232,6 +239,8 @@ if ($uri === '/transactions/save' && $method === 'POST') {
     if (!$isEdit) {
         $t->createdAt = time();
     }
+    // A tab charge moves no cash until it is paid, so it never has an account.
+    $t->accountId = $t->customerId !== '' ? '' : postedAccountId($app, $t->accountId);
 
     // Optional inventory linkage: a new sale linked to an item decrements stock,
     // a new expense linked to an item adds stock (the "restock via transaction" path).
@@ -310,6 +319,7 @@ if ($uri === '/transactions/duplicate' && $method === 'POST') {
             $copy->createdAt = time();
             $copy->itemId = '';
             $copy->qty = 1.0;
+            $copy->accountId = $app->accounts->findActive($src->accountId) !== null ? $src->accountId : '';
             $app->txns->save($copy);
             setFlash('Duplicated as a new entry.');
         }
@@ -396,8 +406,10 @@ if ($uri === '/report/export' && $method === 'GET') {
     if ($out !== false) {
         // UTF-8 BOM so Excel reads special characters correctly.
         fwrite($out, "\xEF\xBB\xBF");
-        fputcsv($out, ['Date', 'Type', 'Category', 'Amount', 'Signed', 'Note']);
+        fputcsv($out, ['Date', 'Type', 'Category', 'Amount', 'Signed', 'Account', 'Note']);
+        $accountMap = $app->accounts->map();
         foreach ($txns as $t) {
+            $accountName = $t->customerId !== '' ? 'Tab' : ($accountMap[$t->accountId]->name ?? '');
             // Free-text fields go through csvCell() to block formula injection;
             // the numeric columns are generated here and stay real numbers.
             fputcsv($out, [
@@ -406,6 +418,7 @@ if ($uri === '/report/export' && $method === 'GET') {
                 \Monster\csvCell($t->category),
                 number_format($t->amount, 2, '.', ''),
                 number_format($t->signed(), 2, '.', ''),
+                \Monster\csvCell($accountName),
                 \Monster\csvCell($t->note),
             ]);
         }
@@ -722,6 +735,7 @@ if (preg_match('#^/tabs/([a-zA-Z0-9_-]+)$#', $uri, $m) && $method === 'GET') {
         'payments' => $payments,
         'balance' => $customer->balance($app->tabs, $app->txns),
         'items' => $app->inv->all(),
+        'accounts' => $app->accounts->active(), 'accountMap' => $app->accounts->map(),
     ]);
 }
 
@@ -773,6 +787,7 @@ if (preg_match('#^/tabs/([a-zA-Z0-9_-]+)/payment$#', $uri, $m) && $method === 'P
                 $p->date = preg_match('/^\d{4}-\d{2}-\d{2}$/', $_POST['date'] ?? '') ? $_POST['date'] : date('Y-m-d');
                 $p->note = trim($_POST['note'] ?? '');
                 $p->createdAt = time();
+                $p->accountId = postedAccountId($app);
                 $app->tabs->save($p);
                 setFlash('Payment received.');
             }
@@ -801,6 +816,145 @@ if (preg_match('#^/tabs/([a-zA-Z0-9_-]+)/delete$#', $uri, $m) && $method === 'PO
     header('Location: /tabs'); return;
 }
 
+// ---- Cash: accounts, transfers, owner money, counts (all authenticated users;
+// adding / editing accounts is admin-only) ----
+if ($uri === '/cash' && $method === 'GET') {
+    $filters = [
+        'from' => preg_match('/^\d{4}-\d{2}-\d{2}$/', $_GET['from'] ?? '') ? $_GET['from'] : '',
+        'to' => preg_match('/^\d{4}-\d{2}-\d{2}$/', $_GET['to'] ?? '') ? $_GET['to'] : '',
+    ];
+    $selected = $app->accounts->find((string) ($_GET['account'] ?? ''));
+    $editAccount = $isAdmin ? $app->accounts->find((string) ($_GET['editAccount'] ?? '')) : null;
+    return view('cash', [
+        'title' => 'Cash', 'user' => $user, 'isAdmin' => $isAdmin,
+        'balances' => $app->cash->balances(),
+        'totalCash' => $app->cash->totalCash(),
+        'accounts' => $app->accounts->active(),
+        'allAccounts' => $app->accounts->all(),
+        'accountMap' => $app->accounts->map(),
+        'entries' => array_slice($app->cashEntries->all(), 0, 25),
+        'flow' => $app->cash->cashFlow($filters),
+        'filters' => $filters,
+        'selected' => $selected,
+        'ledger' => $selected !== null ? array_reverse($app->cash->ledger($selected)) : [],
+        'editAccount' => $editAccount,
+        'unassigned' => $app->cash->unassignedCount(),
+    ]);
+}
+
+if ($uri === '/cash/transfer' && $method === 'POST') {
+    if (csrfValid($_POST['csrf'] ?? null)) {
+        $from = $app->accounts->findActive((string) ($_POST['accountId'] ?? ''));
+        $to = $app->accounts->findActive((string) ($_POST['toAccountId'] ?? ''));
+        $amount = round(max(0.0, (float) ($_POST['amount'] ?? 0)), 2);
+        if ($from === null || $to === null || $from->id === $to->id) {
+            setFlash('Pick two different accounts for a transfer.');
+        } elseif ($amount <= 0) {
+            setFlash('Enter an amount greater than zero.');
+        } else {
+            $c = newCashEntry(CashEntry::KIND_TRANSFER, $from->id, $amount);
+            $c->toAccountId = $to->id;
+            $app->cashEntries->save($c);
+            setFlash('Moved $' . money($amount) . ' from ' . $from->name . ' to ' . $to->name . '.');
+        }
+    }
+    header('Location: /cash'); return;
+}
+
+if ($uri === '/cash/owner' && $method === 'POST') {
+    if (csrfValid($_POST['csrf'] ?? null)) {
+        $account = $app->accounts->findActive((string) ($_POST['accountId'] ?? ''));
+        $kind = ($_POST['direction'] ?? '') === 'out' ? CashEntry::KIND_OWNER_OUT : CashEntry::KIND_OWNER_IN;
+        $amount = round(max(0.0, (float) ($_POST['amount'] ?? 0)), 2);
+        if ($account === null || $amount <= 0) {
+            setFlash('Pick an account and enter an amount greater than zero.');
+        } else {
+            $app->cashEntries->save(newCashEntry($kind, $account->id, $amount));
+            setFlash(($kind === CashEntry::KIND_OWNER_IN ? 'Recorded $' . money($amount) . ' of your money into ' : 'Recorded a $' . money($amount) . ' draw from ') . $account->name . '.');
+        }
+    }
+    header('Location: /cash'); return;
+}
+
+if ($uri === '/cash/count' && $method === 'POST') {
+    if (csrfValid($_POST['csrf'] ?? null)) {
+        $account = $app->accounts->findActive((string) ($_POST['accountId'] ?? ''));
+        $raw = trim((string) ($_POST['counted'] ?? ''));
+        if ($account === null || $raw === '' || !is_numeric($raw)) {
+            setFlash('Pick an account and enter the amount you counted.');
+        } else {
+            $counted = round((float) $raw, 2);
+            $c = newCashEntry(CashEntry::KIND_COUNT, $account->id, 0.0);
+            // What the app expected on that day, before this count.
+            $expected = $app->cash->balance($account, $c->date);
+            $c->counted = $counted;
+            $c->amount = round($counted - $expected, 2);
+            $app->cashEntries->save($c);
+            $diff = $c->amount;
+            setFlash(abs($diff) < 0.005
+                ? $account->name . ' matches: $' . money($counted) . '.'
+                : $account->name . ' counted $' . money($counted) . ', expected $' . money($expected)
+                    . ' — ' . ($diff > 0 ? 'over' : 'short') . ' by $' . money(abs($diff)) . '. Balance corrected.');
+        }
+    }
+    header('Location: /cash'); return;
+}
+
+if ($uri === '/cash/entry/delete' && $method === 'POST') {
+    if (csrfValid($_POST['csrf'] ?? null) && $app->cashEntries->delete((string) ($_POST['id'] ?? ''))) {
+        setFlash('Deleted.');
+    }
+    header('Location: /cash'); return;
+}
+
+if ($uri === '/cash/accounts/save' && $method === 'POST') {
+    if (!$isAdmin) { http_response_code(403); header('Location: /cash'); return; }
+    if (csrfValid($_POST['csrf'] ?? null)) {
+        $id = trim((string) ($_POST['id'] ?? ''));
+        $a = $id !== '' ? $app->accounts->find($id) : null;
+        $name = trim((string) ($_POST['name'] ?? ''));
+        if ($id !== '' && $a === null) {
+            setFlash('Account not found.');
+        } elseif ($name === '') {
+            setFlash('Give the account a name.');
+        } else {
+            if ($a === null) {
+                $a = new Account();
+                $a->id = 'acct_' . bin2hex(random_bytes(6));
+                $a->createdAt = time();
+                $a->sortOrder = $app->accounts->nextSortOrder();
+            }
+            $a->name = $name;
+            $kind = (string) ($_POST['kind'] ?? '');
+            $a->kind = array_key_exists($kind, Account::KINDS) ? $kind : Account::KIND_CASH;
+            $a->openingBalance = round((float) ($_POST['openingBalance'] ?? 0), 2);
+            $a->openingDate = preg_match('/^\d{4}-\d{2}-\d{2}$/', $_POST['openingDate'] ?? '') ? $_POST['openingDate'] : '';
+            $a->archived = ($_POST['archived'] ?? '') === '1';
+            $app->accounts->save($a);
+            setFlash('Account saved.');
+        }
+    }
+    header('Location: /cash'); return;
+}
+
+if ($uri === '/cash/accounts/delete' && $method === 'POST') {
+    if (!$isAdmin) { http_response_code(403); header('Location: /cash'); return; }
+    if (csrfValid($_POST['csrf'] ?? null)) {
+        $a = $app->accounts->find((string) ($_POST['id'] ?? ''));
+        if ($a !== null) {
+            if (accountInUse($app, $a->id)) {
+                setFlash($a->name . ' has entries, so it cannot be deleted. Archive it instead.');
+            } elseif (count($app->accounts->all()) <= 1) {
+                setFlash('Keep at least one account.');
+            } else {
+                $app->accounts->delete($a->id);
+                setFlash('Account deleted.');
+            }
+        }
+    }
+    header('Location: /cash'); return;
+}
+
 // ---- Inventory (all authenticated users) ----
 if ($uri === '/inventory') {
     $edit = null;
@@ -824,6 +978,7 @@ if ($uri === '/inventory') {
         'title' => 'Inventory', 'user' => $user, 'isAdmin' => $isAdmin,
         'items' => $app->inv->all(),
         'edit' => $edit,
+        'accounts' => $app->accounts->active(),
         'totalValue' => $app->inv->totalStockValue(),
         'lowCount' => count($app->inv->lowStock()),
         'pnl' => $app->txns->perItemPnl(),
@@ -895,6 +1050,7 @@ if ($uri === '/inventory/restock' && $method === 'POST') {
             $t->createdAt = time();
             $t->itemId = $item->id;
             $t->qty = (float) $qty;
+            $t->accountId = postedAccountId($app);
             $app->txns->save($t);
             setFlash('Restocked ' . $qty . ' — cost of $' . money($cost) . ' logged.');
         }
@@ -911,6 +1067,52 @@ if ($uri === '/inventory/delete' && $method === 'POST') {
 
 http_response_code(404);
 return view('login', ['title' => 'Not found', 'user' => $user]);
+}
+
+/**
+ * The money account submitted as `accountId`, if it is an active account.
+ * Keeps $current when it is resubmitted unchanged, so editing an old entry
+ * whose account was archived since does not drop it. '' means no account.
+ */
+function postedAccountId(Monster\App $app, string $current = ''): string
+{
+    $id = trim((string) ($_POST['accountId'] ?? ''));
+    if ($id === '') {
+        return '';
+    }
+    if ($id === $current || $app->accounts->findActive($id) !== null) {
+        return $id;
+    }
+    return '';
+}
+
+/** A new cash entry dated from the posted `date` (today by default) and `note`. */
+function newCashEntry(string $kind, string $accountId, float $amount): CashEntry
+{
+    $c = new CashEntry();
+    $c->id = 'cash_' . bin2hex(random_bytes(8));
+    $c->kind = $kind;
+    $c->accountId = $accountId;
+    $c->amount = $amount;
+    $c->date = preg_match('/^\d{4}-\d{2}-\d{2}$/', $_POST['date'] ?? '') ? $_POST['date'] : date('Y-m-d');
+    $c->note = trim((string) ($_POST['note'] ?? ''));
+    $c->createdAt = time();
+    return $c;
+}
+
+/** Is any sale, expense, tab payment or cash entry tagged with this account? */
+function accountInUse(Monster\App $app, string $id): bool
+{
+    foreach ($app->txns->all() as $t) {
+        if ($t->accountId === $id) return true;
+    }
+    foreach ($app->tabs->all() as $p) {
+        if ($p->accountId === $id) return true;
+    }
+    foreach ($app->cashEntries->all() as $c) {
+        if ($c->accountId === $id || $c->toAccountId === $id) return true;
+    }
+    return false;
 }
 
 /**
@@ -981,6 +1183,22 @@ function handle_api_request(Monster\App $app, string $uri, string $method): void
     // GET /api/report/monthly
     if ($uri === '/api/report/monthly') {
         echo jsonResponse(['months' => $app->txns->roiSeries()]);
+        return;
+    }
+
+    // GET /api/cash
+    if ($uri === '/api/cash') {
+        $accounts = [];
+        foreach ($app->cash->balances() as $b) {
+            $accounts[] = [
+                'id' => $b['account']->id,
+                'name' => $b['account']->name,
+                'kind' => $b['account']->kind,
+                'balance' => $b['balance'],
+                'last_count_date' => $b['lastCount']?->date,
+            ];
+        }
+        echo jsonResponse(['accounts' => $accounts, 'total' => $app->cash->totalCash()]);
         return;
     }
 

@@ -122,3 +122,15 @@ code { background: var(--surface-2); padding: 0.1rem 0.35rem; border-radius: 4px
 .roi-chart .roi-line { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
 .roi-chart .dot.pos { fill: var(--pos); }
 .roi-chart .dot.neg { fill: var(--neg); }
+
+/* Cash page */
+.grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1rem; }
+.grid-3 .card { margin: 0; }
+.grid-3 h2 { margin-top: 0; }
+.small { font-size: 0.8rem; }
+a.stat-link { color: inherit; text-decoration: none; display: block; }
+a.stat-link:hover, a.stat-link.selected { border-color: var(--accent); }
+.flash.notice-setup { border-color: var(--accent); }
+.table tr.total td { font-weight: 700; border-top: 2px solid var(--border); }
+.table tr.opening td { color: var(--muted); }
+.restock-account { width: 7rem; margin-top: 0.25rem; padding: 0.3rem 0.4rem; font-size: 0.85rem; }

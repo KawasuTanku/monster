@@ -3,6 +3,8 @@ declare(strict_types=1);
 /** @var array{revenue: float, expenses: float, net: float, by_category: array<string,float>} $summary */
 /** @var list<\Monster\Transaction> $recent */
 /** @var float $stockValue */
+/** @var list<array{account: \Monster\Account, balance: float, lastCount: ?\Monster\CashEntry}> $cashBalances */
+/** @var float $totalCash */
 use function Monster\e;
 use function Monster\money;
 use function Monster\moneyClass;
@@ -29,6 +31,20 @@ use function Monster\moneyClass;
         <div class="label">Receivables <span class="muted">· <a href="/tabs">tabs</a></span></div>
         <div class="value">$<?= money($receivables) ?></div>
     </div>
+</section>
+
+<h2>Cash on hand <span class="muted small">· <a href="/cash">cash page</a></span></h2>
+<section class="cards cash-cards">
+    <div class="stat highlight">
+        <div class="label">Total cash</div>
+        <div class="value <?= moneyClass($totalCash) ?>">$<?= money($totalCash) ?></div>
+    </div>
+    <?php foreach ($cashBalances as $b): ?>
+    <a class="stat stat-link" href="/cash?account=<?= e($b['account']->id) ?>">
+        <div class="label"><?= e($b['account']->name) ?></div>
+        <div class="value <?= $b['balance'] < 0 ? 'neg' : '' ?>">$<?= money($b['balance']) ?></div>
+    </a>
+    <?php endforeach; ?>
 </section>
 
 <?php if (!empty($lowItems)): ?>

@@ -43,6 +43,7 @@ use function Monster\csrfToken;
         <nav class="nav">
             <a href="/dashboard">Dashboard</a>
             <a href="/transactions">Transactions</a>
+            <a href="/cash">Cash</a>
             <a href="/tabs">Tabs</a>
             <a href="/report">Report</a>
             <a href="/inventory">Inventory</a>
@@ -66,6 +67,10 @@ use function Monster\csrfToken;
     <a href="/transactions" data-route="transactions">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 1 0 0 7h5a3.5 3.5 0 1 1 0 7H6"/></svg>
         Transactions
+    </a>
+    <a href="/cash" data-route="cash">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/></svg>
+        Cash
     </a>
     <a href="/tabs" data-route="tabs">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12V7a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h11M16 12h6M19 15h-3"/></svg>

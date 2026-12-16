@@ -15,6 +15,8 @@ final class TabPayment
     public string $date = '';
     public string $note = '';
     public int $createdAt = 0;
+    /** Money account the payment went into, or '' for older payments. */
+    public string $accountId = '';
 
     /**
      * @param array<string, mixed> $row
@@ -28,6 +30,7 @@ final class TabPayment
         $p->date = (string) ($row['date'] ?? date('Y-m-d'));
         $p->note = (string) ($row['note'] ?? '');
         $p->createdAt = (int) ($row['createdAt'] ?? time());
+        $p->accountId = (string) ($row['accountId'] ?? '');
         return $p;
     }
 
@@ -41,6 +44,7 @@ final class TabPayment
             'date' => $this->date,
             'note' => $this->note,
             'createdAt' => $this->createdAt,
+            'accountId' => $this->accountId,
         ];
     }
 }
