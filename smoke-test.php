@@ -1520,11 +1520,8 @@ else {
 }
 // Clean up the data/ symlink (or directory) so a subsequent run starts fresh.
 rmrf($root . '/data');
-foreach (glob($migDir . '/*') ?: [] as $f) {
-    if (is_file($f)) { @unlink($f); }
-}
-@rmdir($migDir . '/backups');
-@rmdir($migDir);
+// The whole tree: the app also writes backups/ and sessions/ inside it.
+rmrf($migDir);
 @unlink($cookie2);
 
 echo $failed ? "\nALL TESTS FAILED\n" : "\nALL TESTS PASSED\n";
