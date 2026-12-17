@@ -591,7 +591,7 @@ $csrfTV = $mTV[1] ?? '';
 for ($n = 0; $n < 5; $n++) {
     curl("$base/transactions/save", $cookie, 'POST', [
         'csrf' => $csrfTV, 'id' => '', 'type' => 'sale', 'amount' => '48.00',
-        'date' => '2026-08-15', 'category' => 'Retail', 'note' => 'velocity test ' . $n,
+        'date' => date('Y-m-d', strtotime('-' . ($n * 3) . ' days')), 'category' => 'Retail', 'note' => 'velocity test ' . $n,
         'itemId' => $invIdVel, 'qty' => '2',
     ]);
 }
@@ -604,6 +604,27 @@ curl("$base/inventory/adjust", $cookie, 'POST', ['csrf' => $csrfInv3, 'id' => $i
 $invVel3 = curl("$base/inventory", $cookie);
 // Now qtyOnHand=3 <= reorder point=3, should be flagged low.
 assertHas($invVel3, 'low', 'velocity-based reorder flags item low when stock <= dynamic reorder point');
+
+// Velocity goes by the sale's date, not when it was entered: the 10 units
+// above count; a sale typed in today but dated before the look-back window
+// does not, and neither does one dated in the future.
+$velApp = cashApp();
+assertHas((string) ($velApp->restock->unitsSold()[$invIdVel] ?? -1), '10', 'units sold in the look-back window counts the 10 recent units');
+foreach (['-45 days' => 'backdated', '+3 days' => 'future-dated'] as $when => $what) {
+    curl("$base/transactions/save", $cookie, 'POST', [
+        'csrf' => $csrfTV, 'id' => '', 'type' => 'sale', 'amount' => '120.00',
+        'date' => date('Y-m-d', strtotime($when)), 'category' => 'Retail', 'note' => "velocity $what",
+        'itemId' => $invIdVel, 'qty' => '5',
+    ]);
+}
+assertHas((string) (cashApp()->restock->unitsSold()[$invIdVel] ?? -1), '10', 'a backdated or future-dated sale is not counted in velocity');
+// The window's first day is lookbackDays - 1 days ago (today included).
+$lb = $velApp->restock->settings()['lookbackDays'];
+$edge = date('Y-m-d', strtotime('-' . ($lb - 1) . ' days'));
+$before = date('Y-m-d', strtotime('-' . $lb . ' days'));
+$sold = $velApp->txns->unitsSoldBetween($edge, date('Y-m-d'));
+assertHas((string) ($sold[$invIdVel] ?? -1), '10', 'unitsSoldBetween counts by sale date');
+assertHas(($velApp->txns->unitsSoldBetween($before, $before)[$invIdVel] ?? 0) === 0 ? 'ok' : '', 'ok', 'nothing sold the day before the window');
 
 // 14) DISCONTINUED: item marked discontinued should be excluded from low stock.
 $invPage = curl("$base/inventory", $cookie);
@@ -1005,7 +1026,7 @@ curl("$base/transactions/save", $jarA, 'POST', [
     'csrf' => $csrfA, 'id' => '', 'type' => 'sale', 'amount' => '10.00',
     'date' => '2026-08-15', 'category' => 'Retail', 'note' => 'alice sale',
 ]);
-$repA = curl("$base/transactions", $jarA);
+$repA = curl("$base/transactions?q=alice+sale", $jarA);
 assertHas($repA, 'alice sale', 'member alice transaction visible on transactions');
 $setA = curl("$base/settings", $jarA);
 assertMissing($setA, 'href="/users"', 'a member is not offered Users');

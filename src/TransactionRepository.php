@@ -109,21 +109,23 @@ final class TransactionRepository
     }
 
     /**
-     * Total units sold for an item since a unix timestamp.
-     * Counts linked sale transactions only.
+     * Units sold per item id in sales dated from $from to $to (YYYY-MM-DD,
+     * inclusive). Goes by the sale's date, not when it was entered, so sales
+     * typed in late land in the right window. Counts linked sales only.
+     *
+     * @return array<string, int>
      */
-    public function unitsSoldSince(string $itemId, int $since): int
+    public function unitsSoldBetween(string $from, string $to): array
     {
-        $total = 0;
+        $out = [];
         foreach ($this->all() as $t) {
-            if ($t->type === Transaction::TYPE_SALE
-                && $t->itemId === $itemId
-                && $t->createdAt >= $since
+            if ($t->type === Transaction::TYPE_SALE && $t->itemId !== ''
+                && $t->date >= $from && $t->date <= $to
             ) {
-                $total += (int) round($t->qty);
+                $out[$t->itemId] = ($out[$t->itemId] ?? 0.0) + $t->qty;
             }
         }
-        return $total;
+        return array_map(static fn(float $u): int => (int) round($u), $out);
     }
 
     public function search(string $q): array

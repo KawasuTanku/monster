@@ -37,13 +37,19 @@ final class Restock
         $this->storage->setSetting('lookbackDays', max(1, $lookbackDays));
     }
 
-    /** Units sold per item id over the look-back window. @return array<string, int> */
-    public function unitsSold(?int $now = null): array
+    /**
+     * Units sold per item id over the look-back window: the last lookbackDays
+     * days by sale date, today included. Sales dated in the future are not
+     * counted. @return array<string, int>
+     */
+    public function unitsSold(?string $today = null): array
     {
-        $since = ($now ?? time()) - $this->settings()['lookbackDays'] * 86400;
+        $today ??= date('Y-m-d');
+        $from = (new \DateTimeImmutable($today))->modify('-' . ($this->settings()['lookbackDays'] - 1) . ' days')->format('Y-m-d');
+        $sold = $this->txns->unitsSoldBetween($from, $today);
         $out = [];
         foreach ($this->inv->all() as $item) {
-            $out[$item->id] = $this->txns->unitsSoldSince($item->id, $since);
+            $out[$item->id] = $sold[$item->id] ?? 0;
         }
         return $out;
     }

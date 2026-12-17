@@ -152,6 +152,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   servers holding ports 8137/8138, which later runs then tested against.
 - Expired session files in `data/sessions/` are now cleaned up (Ubuntu's PHP
   cleanup cron never covered the app's own session directory).
+- **Needs reorder**: sales velocity counted a sale by when it was entered,
+  not its date, so back-entering old sales looked like a rush and flagged
+  items for reorder (and late-entered sales fell in the wrong window). It now
+  goes by the sale's date over the last look-back days, today included;
+  future-dated sales are not counted.
 - API: `/api/inventory/low` reported the value of only the low items as
   `total_stock_value`; it is now the whole stock's value (the cost of the
   suggested orders is `order_cost`).
