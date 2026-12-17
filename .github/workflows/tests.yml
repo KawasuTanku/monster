@@ -1,0 +1,36 @@
+name: Tests
+
+# Runs the end-to-end smoke test on every push and pull request, so a change
+# that breaks the app shows up on GitHub before it is deployed.
+on:
+  push:
+    branches: ['**']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      # The server runs PHP 8.3 (PHP-FPM); match it.
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: pdo_sqlite, sqlite3, curl, mbstring
+          coverage: none
+          tools: composer
+
+      - name: Check syntax
+        run: find src web bin -name '*.php' -print0 | xargs -0 -n1 php -l > /dev/null
+
+      # No packages, only the autoloader (vendor/ is not committed).
+      - name: Build the autoloader
+        run: composer install --no-interaction --no-progress
+
+      - name: Smoke test
+        run: php smoke-test.php

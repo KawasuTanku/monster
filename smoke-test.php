@@ -8,6 +8,10 @@ declare(strict_types=1);
  */
 
 $root = __DIR__;
+// Same timezone as the app (web/index.php), so "today" here is the app's
+// today: otherwise, run in UTC in the evening, dates the test sends as today
+// are already tomorrow for the app.
+date_default_timezone_set('America/Chicago');
 $port = 8137;
 $host = "127.0.0.1:$port";
 $base = "http://$host";

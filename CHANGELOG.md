@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **CI**: GitHub Actions runs a syntax check and the smoke test on every
+  push and pull request, on PHP 8.3.
 - **API**: `/api/transactions` (paged, filtered, searchable) and
   `/api/transactions/{id}`; `/api/customers` and `/api/customers/{id}` (tab
   balances and statements); `/api/report/products` and
@@ -190,6 +192,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   were typed in; it now goes by their date.
 - API: bad query parameters return `400` instead of silently giving
   all-time figures; responses are marked `Cache-Control: no-store`.
+- The smoke test now uses the app's timezone, so it no longer fails when run
+  in the evening (Chicago time) on a machine set to UTC, and it removes its
+  whole `data_mig/` folder instead of leaving it behind.
 
 ## [0.2.0] - 2026-08-19
 

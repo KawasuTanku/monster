@@ -98,7 +98,7 @@ monster/
 │   └── sessions/           # PHP session files
 ├── deploy.sh               # deploy / update on the server
 ├── deploy-caddyfile.example
-└── smoke-test.php          # end-to-end test
+└── smoke-test.php          # end-to-end test (also run by GitHub Actions)
 ```
 
 There are no third-party PHP packages: Composer only builds the autoloader.
@@ -134,6 +134,9 @@ php smoke-test.php   # boots php -S on ports 8137/8138, drives the app with curl
 > **Warning:** the smoke test **deletes the repo's `data/` directory** and
 > replaces it with a throwaway test store. Never run it in a checkout whose
 > `data/` you want to keep (and never on the server).
+
+GitHub Actions runs the same test on every push and pull request
+(`.github/workflows/tests.yml`), on PHP 8.3 like the server.
 
 ## Deploying
 
