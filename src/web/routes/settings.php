@@ -39,10 +39,22 @@ if ($uri === '/settings') {
 }
 
 if ($uri === '/settings/password' && $method === 'POST') {
-    if (csrfValid($_POST['csrf'] ?? null) && strlen($_POST['pass'] ?? '') >= 8) {
-        $app->auth->setPassword($user, $_POST['pass']);
-        $app->auth->refreshCredentialStamp(); // keep this session; end the others
-        setFlash('Password changed.');
+    if (csrfValid($_POST['csrf'] ?? null)) {
+        // The current password is required, so someone at an unattended
+        // session can't lock the owner out. Wrong guesses count towards the
+        // login lockout, so this form can't be used to guess it either.
+        $check = $app->auth->checkPassword($user, (string) ($_POST['current'] ?? ''));
+        if (is_int($check)) {
+            setFlash('Too many wrong passwords. Try again after ' . date('H:i', $check) . '.');
+        } elseif ($check === false) {
+            setFlash('Your current password is not right, so nothing was changed.');
+        } elseif (strlen((string) ($_POST['pass'] ?? '')) < 8) {
+            setFlash('The new password must be at least 8 characters.');
+        } else {
+            $app->auth->setPassword($user, $_POST['pass']);
+            $app->auth->refreshCredentialStamp(); // keep this session; end the others
+            setFlash('Password changed.');
+        }
     }
     header('Location: /settings'); return;
 }

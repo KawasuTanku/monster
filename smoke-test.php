@@ -1105,7 +1105,7 @@ $jarJ2 = tempnam(sys_get_temp_dir(), 'monster_john2_');
 assertHas(curl("$base/login", $jarJ2, 'POST', ['user' => 'john', 'pass' => 'supersecret']), 'Dashboard', 'john second session logs in');
 $sPage = curl("$base/settings", $cookie);
 preg_match('/name="csrf" value="([^"]+)"/', $sPage, $mSP);
-curl("$base/settings/password", $cookie, 'POST', ['csrf' => $mSP[1] ?? '', 'pass' => 'supersecret']);
+curl("$base/settings/password", $cookie, 'POST', ['csrf' => $mSP[1] ?? '', 'current' => 'supersecret', 'pass' => 'supersecret']);
 assertHas(curl("$base/dashboard", $cookie), 'Dashboard', 'own password change keeps current session');
 assertHas(curl("$base/dashboard", $jarJ2), 'Sign in', 'own password change ends other sessions');
 @unlink($jarJ2);
@@ -1131,6 +1131,60 @@ assertHas($lockMsgSeen ? 'ok' : '', 'ok', 'account locks after repeated failures
 $lockedStill = curl("$base/login", $jarL, 'POST', ['user' => 'john', 'pass' => 'supersecret']);
 assertHas($lockedStill, 'Too many failed attempts', 'correct password rejected while locked');
 @unlink($jarL);
+
+// The lock is on john *from this address*: john can still sign in from
+// another one, so a stranger's wrong guesses can't lock the owner out.
+// (php -S sees the source address; curl can send from 127.0.0.2.)
+function curlFrom(string $ip, string $url, string $jar, array $post): string {
+    $ch = curl_init($url);
+    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_FOLLOWLOCATION => true, CURLOPT_INTERFACE => $ip,
+        CURLOPT_COOKIEJAR => $jar, CURLOPT_COOKIEFILE => $jar, CURLOPT_POST => true, CURLOPT_POSTFIELDS => http_build_query($post)]);
+    $out = (string) curl_exec($ch);
+    curl_close($ch);
+    return $out;
+}
+$jarOther = tempnam(sys_get_temp_dir(), 'monster_other_');
+assertHas(curlFrom('127.0.0.2', "$base/login", $jarOther, ['user' => 'john', 'pass' => 'supersecret']), 'Dashboard', 'john signs in from another address while locked out from this one');
+@unlink($jarOther);
+
+// Changing your password needs the current one.
+$csrfPw = preg_match('/name="csrf" value="([^"]+)"/', curl("$base/settings", $cookie), $mPw) ? $mPw[1] : '';
+// john is still locked out from this address, so even the right current
+// password is refused here: the form can't be used to keep guessing.
+$pwLocked = curl("$base/settings/password", $cookie, 'POST', ['csrf' => $csrfPw, 'current' => 'supersecret', 'pass' => 'brandnewpass']);
+assertHas($pwLocked, 'Too many wrong passwords', 'changing the password is refused while locked out');
+cashApp()->storage->setSetting('throttle', null); // as if the 15 minutes had passed
+$pwWrong = curl("$base/settings/password", $cookie, 'POST', ['csrf' => $csrfPw, 'current' => 'not-it', 'pass' => 'brandnewpass']);
+assertHas($pwWrong, 'current password is not right', 'a wrong current password is refused');
+$pwShort = curl("$base/settings/password", $cookie, 'POST', ['csrf' => $csrfPw, 'current' => 'supersecret', 'pass' => 'short']);
+assertHas($pwShort, 'at least 8 characters', 'a too-short new password says why');
+$jarPw = tempnam(sys_get_temp_dir(), 'monster_pw_');
+assertHas(curlFrom('127.0.0.3', "$base/login", $jarPw, ['user' => 'john', 'pass' => 'supersecret']), 'Dashboard', 'the password is unchanged after both refusals');
+@unlink($jarPw);
+assertHas(curl("$base/settings", $cookie), 'name="current"', 'the form asks for the current password');
+
+// In-process checks on the throttle and timing.
+$_SERVER['REMOTE_ADDR'] = '9.9.9.9';
+$authT = cashApp()->auth;
+$storeT = cashApp()->storage;
+// A failure older than the 15-minute window no longer counts: four old
+// failures plus a new one must not lock (it used to: the window never started).
+$storeT->setSetting('throttle', ['byPair' => ['ghost|9.9.9.9' => ['count' => 4, 'window' => time() - 1000, 'until' => 0]], 'byIp' => [], 'byUser' => []]);
+$authT->checkPassword('ghost', 'x');
+assertHas($authT->isLocked('ghost') === null ? 'ok' : '', 'ok', 'failures older than the window are forgotten');
+// Stale entries are dropped when the list is saved, so it can't grow forever.
+$stale = [];
+for ($k = 0; $k < 50; $k++) { $stale["old$k"] = ['count' => 1, 'window' => time() - 5000, 'until' => 0]; }
+$storeT->setSetting('throttle', ['byPair' => [], 'byIp' => $stale, 'byUser' => []]);
+$authT->checkPassword('ghost', 'x');
+$saved = $storeT->getSetting('throttle');
+assertHas(count($saved['byIp'] ?? []) === 1 ? 'ok' : '', 'ok', 'expired failure entries are pruned when saving');
+$storeT->setSetting('throttle', null);
+// A wrong username takes as long as a wrong password (one bcrypt check each).
+$t0 = microtime(true); $authT->verify('john', 'wrong-password'); $known = microtime(true) - $t0;
+$t0 = microtime(true); $authT->verify('nobody-here', 'wrong-password'); $unknown = microtime(true) - $t0;
+assertHas($unknown > $known * 0.5 ? 'ok' : '', 'ok', sprintf('unknown usernames take as long as known ones (%.0f ms vs %.0f ms)', $unknown * 1000, $known * 1000));
+unset($_SERVER['REMOTE_ADDR']);
 
 // ---------------------------------------------------------------------------
 // STOCK BELOW ZERO: a sale before its restock takes stock negative instead of

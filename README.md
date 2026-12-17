@@ -247,8 +247,14 @@ token in its `API_KEY` variable locally; don't commit it.
 
 ## Security notes
 
-- **Passwords**: bcrypt (cost 13). Login locks a username and IP for 15 minutes
-  after 5 failures.
+- **Passwords**: bcrypt (cost 13). Failed logins lock for 15 minutes: a
+  username from one IP after 5 failures (so a stranger's guesses lock only
+  them out, not the owner), an IP after 20 failures across any usernames, and
+  a username everywhere after 100 (a guessing attack spread over many
+  addresses). Failures older than 15 minutes are forgotten. An unknown
+  username takes as long to refuse as a wrong password, so timing doesn't
+  reveal which usernames exist. Changing your password needs the current
+  one, and wrong guesses there count towards the lockout.
 - **Sessions**: cookie is `HttpOnly`, `SameSite=Lax` and `Secure` over HTTPS;
   new session ID on login; strict mode (unknown IDs are rejected); 30-minute
   idle and 8-hour absolute timeout. Deleting a user or changing their password

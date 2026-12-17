@@ -121,6 +121,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Smoke test starts from, and cleans up, a fresh test data directory.
 
 ### Security
+- **Login lockout can no longer be used to lock someone out**: 5 failed
+  logins locked the username for everyone; now they lock that username from
+  that address only. An address is locked after 20 failures across any
+  usernames, and a username everywhere after 100.
+- **Failed logins now expire after 15 minutes**: the window never started,
+  so 5 typos spread over months still locked the account. Expired entries
+  are pruned, and each list is capped, so the stored state can't grow
+  without end.
+- **Usernames can't be found by timing**: an unknown username returned at
+  once while a known one ran a bcrypt check; both now take the same time.
+- **Changing your password needs the current one**, and wrong guesses there
+  count towards the login lockout.
 - Production runs in its own PHP-FPM pool as user `php_monster` (socket
   `/run/php/php_monster.sock`) instead of the `www-data` pool shared with
   another site, so a bug in that site can no longer read Monster's database

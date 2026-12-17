@@ -28,6 +28,9 @@ use function Monster\csrfToken;
     </form>
     <form method="post" action="/settings/password" class="form">
         <input type="hidden" name="csrf" value="<?= csrfToken() ?>">
+        <label>Current password
+            <input type="password" name="current" autocomplete="current-password" required>
+        </label>
         <label>New password
             <input type="password" name="pass" autocomplete="new-password" minlength="8" required>
         </label>

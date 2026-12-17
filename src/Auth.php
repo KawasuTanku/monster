@@ -132,19 +132,9 @@ final class Auth
             throw new \InvalidArgumentException('Password must be at least 8 characters.');
         }
         $this->setPassword($username, $password);
-        // Clear any brute-force lock on this user (and their IP bucket) so the
-        // freshly set password isn't blocked by a stale lockout.
-        $t = $this->throttle();
-        $changed = false;
-        foreach (['byUser' => strtolower(trim($username)), 'byIp' => $this->clientIp()] as $bucket => $name) {
-            if (isset($t[$bucket][$name])) {
-                unset($t[$bucket][$name]);
-                $changed = true;
-            }
-        }
-        if ($changed) {
-            $this->saveThrottle($t);
-        }
+        // Clear any brute-force lock on this user so the freshly set password
+        // isn't blocked by a stale lockout.
+        $this->clearUserThrottle($username);
     }
 
     /** Change a user's role (admins only). Cannot demote the last remaining admin. */
@@ -181,9 +171,24 @@ final class Auth
     }
 
     // ---- Brute-force protection (login rate limiting) ----
-    private const MAX_ATTEMPTS = 5;     // allowed failures per window
-    private const WINDOW = 900;         // 15 minutes
+    //
+    // Failures are counted in three buckets, each over a 15-minute window:
+    //   byPair  this username from this IP: 5 failures lock it. A stranger
+    //           guessing your password locks only themselves out, not you.
+    //   byIp    any usernames from this IP: 20 failures lock the IP, so one
+    //           address can't sweep through many usernames.
+    //   byUser  this username from anywhere: 100 failures lock it. Only a
+    //           guessing attack spread over many addresses reaches this.
+    private const LIMITS = ['byPair' => 5, 'byIp' => 20, 'byUser' => 100];
+    private const WINDOW = 900;         // failures older than 15 minutes are forgotten
     private const LOCK = 900;           // lockout duration: 15 minutes
+    private const MAX_ENTRIES = 500;    // per bucket, so the stored list can't grow without end
+
+    /** bcrypt hash (same cost as real ones) of a random string nobody knows:
+     *  checked when the username doesn't exist, so a wrong username takes as
+     *  long as a wrong password and response times don't reveal which
+     *  usernames exist. */
+    private const DUMMY_HASH = '$2y$13$U1AIfj4uZBDlZOtc96EUw.c56A9CR2tcEA0mYc45RncHH1jfJEmxK';
 
     /**
      * Best-effort client IP for the brute-force lockout.
@@ -200,13 +205,36 @@ final class Auth
         return $_SERVER['REMOTE_ADDR'] ?? 'unknown';
     }
 
+    /** @return array{byPair: string, byIp: string, byUser: string} bucket => key */
+    private function throttleKeys(string $username): array
+    {
+        $username = strtolower(trim($username));
+        $ip = $this->clientIp();
+        return ['byPair' => $username . '|' . $ip, 'byIp' => $ip, 'byUser' => $username];
+    }
+
+    /**
+     * The stored failure counters, with everything that no longer matters
+     * dropped: entries whose lock is over and whose window has passed. Each
+     * bucket also keeps at most MAX_ENTRIES (the most recent).
+     */
     private function throttle(): array
     {
         $t = $this->storage->getSetting('throttle');
-        if (!is_array($t)) {
-            $t = ['byUser' => [], 'byIp' => []];
+        $t = is_array($t) ? $t : [];
+        $now = time();
+        $out = [];
+        foreach (array_keys(self::LIMITS) as $bucket) {
+            $entries = is_array($t[$bucket] ?? null) ? $t[$bucket] : [];
+            $entries = array_filter($entries, static fn($e): bool => is_array($e)
+                && ((int) ($e['until'] ?? 0) > $now || $now - (int) ($e['window'] ?? 0) <= self::WINDOW));
+            if (count($entries) > self::MAX_ENTRIES) {
+                uasort($entries, static fn(array $a, array $b): int => ($b['window'] ?? 0) <=> ($a['window'] ?? 0));
+                $entries = array_slice($entries, 0, self::MAX_ENTRIES, true);
+            }
+            $out[$bucket] = $entries;
         }
-        return $t;
+        return $out;
     }
 
     private function saveThrottle(array $t): void
@@ -215,88 +243,98 @@ final class Auth
     }
 
     /**
-     * Returns the Unix timestamp until which the given username (or its IP) is
-     * locked out, or null if not locked. Only an entry that carries an *expired
-     * lock* (until <= now) is pruned here — an in-progress failure counter is
-     * left untouched so attempts accumulate correctly.
+     * The Unix time until which this username, from this IP, is locked out,
+     * or null if it isn't.
      */
     public function isLocked(string $username): ?int
     {
-        $username = strtolower(trim($username));
-        $ip = $this->clientIp();
         $t = $this->throttle();
         $now = time();
-        $changed = false;
         $lockedUntil = null;
-
-        foreach (['byUser' => $username, 'byIp' => $ip] as $bucket => $key) {
-            if (!isset($t[$bucket][$key])) {
-                continue;
+        foreach ($this->throttleKeys($username) as $bucket => $key) {
+            $until = (int) ($t[$bucket][$key]['until'] ?? 0);
+            if ($until > $now) {
+                $lockedUntil = max($lockedUntil ?? 0, $until);
             }
-            $entry = $t[$bucket][$key];
-            // A real lock exists only when 'until' is set and still in the future.
-            if (($entry['until'] ?? 0) > $now) {
-                $lockedUntil = max($lockedUntil ?? 0, $entry['until']);
-            } elseif (($entry['until'] ?? 0) > 0) {
-                // Lock has expired -> forget the whole entry.
-                unset($t[$bucket][$key]);
-                $changed = true;
-            }
-            // else: plain counter in progress -> leave it alone.
-        }
-        if ($changed) {
-            $this->saveThrottle($t);
         }
         return $lockedUntil;
     }
 
     private function registerFailure(string $username): void
     {
-        $username = strtolower(trim($username));
-        $ip = $this->clientIp();
         $t = $this->throttle();
         $now = time();
-
-        foreach (['byUser' => $username, 'byIp' => $ip] as $bucket => $name) {
-            $entry = $t[$bucket][$name] ?? ['count' => 0, 'window' => 0, 'until' => 0];
-            // If the sliding window expired (and we're not in a hard lock), reset.
-            if (($entry['until'] ?? 0) <= $now && ($entry['window'] ?? 0) > 0 && $now - $entry['window'] > self::WINDOW) {
-                $entry = ['count' => 0, 'window' => 0, 'until' => 0];
+        foreach ($this->throttleKeys($username) as $bucket => $key) {
+            $entry = $t[$bucket][$key] ?? null;
+            // A new entry, or one whose window has passed, starts counting now.
+            if ($entry === null || ((int) ($entry['until'] ?? 0) <= $now && $now - (int) ($entry['window'] ?? 0) > self::WINDOW)) {
+                $entry = ['count' => 0, 'window' => $now, 'until' => 0];
             }
-            $entry['count'] = ($entry['count'] ?? 0) + 1;
-            $entry['window'] = $entry['window'] ?? $now;
-            if ($entry['count'] >= self::MAX_ATTEMPTS) {
+            $entry['count'] = (int) $entry['count'] + 1;
+            if ($entry['count'] >= self::LIMITS[$bucket]) {
                 $entry['until'] = $now + self::LOCK;
             }
-            $t[$bucket][$name] = $entry;
+            $t[$bucket][$key] = $entry;
         }
         $this->saveThrottle($t);
     }
 
+    /** A successful sign-in clears this username-and-IP pair only: the IP and
+     *  username totals keep counting, so one valid login can't wipe them. */
     private function registerSuccess(string $username): void
     {
-        $username = strtolower(trim($username));
-        $ip = $this->clientIp();
         $t = $this->throttle();
-        $changed = false;
-        foreach (['byUser' => $username, 'byIp' => $ip] as $bucket => $name) {
-            if (isset($t[$bucket][$name])) {
-                unset($t[$bucket][$name]);
-                $changed = true;
-            }
-        }
-        if ($changed) {
+        $key = $this->throttleKeys($username)['byPair'];
+        if (isset($t['byPair'][$key])) {
+            unset($t['byPair'][$key]);
             $this->saveThrottle($t);
         }
     }
 
+    /** Forget every failure recorded against a username (admin password reset). */
+    private function clearUserThrottle(string $username): void
+    {
+        $username = strtolower(trim($username));
+        $t = $this->throttle();
+        unset($t['byUser'][$username]);
+        foreach (array_keys($t['byPair']) as $key) {
+            if (str_starts_with((string) $key, $username . '|')) {
+                unset($t['byPair'][$key]);
+            }
+        }
+        $this->saveThrottle($t);
+    }
+
+    /**
+     * Whether $password is $username's password. Always does one bcrypt check,
+     * against a dummy hash when the username doesn't exist, so it takes the
+     * same time either way.
+     */
     public function verify(string $username, string $password): bool
     {
         $u = $this->findUser($username);
-        if ($u === null) {
+        $ok = password_verify($password, (string) ($u['password_hash'] ?? self::DUMMY_HASH));
+        return $u !== null && $ok;
+    }
+
+    /**
+     * Check a password with the login lockout: refused while locked, and a
+     * wrong one counts as a failed attempt. For confirming a password outside
+     * the login form (changing it), so that form can't be used to guess it.
+     *
+     * @return bool|int true if right, false if wrong, or the time the lock ends
+     */
+    public function checkPassword(string $username, string $password): bool|int
+    {
+        $locked = $this->isLocked($username);
+        if ($locked !== null) {
+            return $locked;
+        }
+        if (!$this->verify($username, $password)) {
+            $this->registerFailure($username);
             return false;
         }
-        return password_verify($password, $u['password_hash'] ?? '');
+        return true;
     }
 
     public function isAdmin(string $username): bool
@@ -323,12 +361,8 @@ final class Auth
     public function login(string $username, string $password): bool
     {
         $username = strtolower(trim($username));
-        // Refuse outright if this username or its IP is currently locked out.
-        if ($this->isLocked($username) !== null) {
-            return false;
-        }
-        if (!$this->verify($username, $password)) {
-            $this->registerFailure($username);
+        // Refused while locked out; a wrong password counts as a failure.
+        if ($this->checkPassword($username, $password) !== true) {
             return false;
         }
         $this->registerSuccess($username);
