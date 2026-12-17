@@ -25,7 +25,10 @@
 #   MONSTER_DEST     default /opt/caddy/monster.warpstrand.com
 #   MONSTER_REMOTE   default https://github.com/KawasuTanku/monster.git
 #   MONSTER_BRANCH   default main
-#   APP_USER         default www-data   (the PHP-FPM pool user)
+#   APP_USER         the PHP-FPM pool user. Default: whoever owns the live
+#                    data/db.sqlite now (so a plain deploy keeps it), else
+#                    www-data on a fresh install. Pass it to move data/ to
+#                    another user, e.g. APP_USER=php_monster for its own pool.
 #   PHP_FPM_SERVICE  default: auto-detect php*-fpm.service
 #   COMPOSER         default: COMPOSER env, then /opt/caddy/bin/composer.phar,
 #                    then /opt/caddy/composer.phar, then `composer` on PATH,
@@ -37,13 +40,21 @@ set -euo pipefail
 REMOTE="${MONSTER_REMOTE:-https://github.com/KawasuTanku/monster.git}"
 DEST="${MONSTER_DEST:-/opt/caddy/monster.warpstrand.com}"
 BRANCH="${MONSTER_BRANCH:-main}"
-APP_USER="${APP_USER:-www-data}"
+# Whoever owns the database now: the snapshot runs as them (the new APP_USER
+# can't read a 0600 file it doesn't own yet), and by default the data stays
+# theirs, so a plain deploy never hands it back to another pool's user.
+CURRENT_OWNER=""
+if [[ -f "$DEST/data/db.sqlite" ]]; then
+    CURRENT_OWNER="$(stat -c %U "$DEST/data/db.sqlite")"
+fi
+APP_USER="${APP_USER:-${CURRENT_OWNER:-www-data}}"
 
 die() { echo "ERROR: $*" >&2; exit 1; }
 trap 'echo "ERROR: deploy failed at line $LINENO; nothing after that step ran." >&2' ERR
 
 [[ "$(id -u)" -eq 0 ]] || die "run as root (sudo $0)"
 id "$APP_USER" >/dev/null 2>&1 || die "app user '$APP_USER' does not exist"
+[[ "$APP_USER" != root ]] || die "the app must not run as root (data/db.sqlite is owned by root? pass APP_USER=...)"
 [[ "$DEST" == /* && "$DEST" != "/" ]] || die "MONSTER_DEST must be an absolute path other than /"
 
 # Only one deploy at a time.
@@ -53,7 +64,10 @@ flock -n 9 || die "another deploy is already running"
 # Run git as root against DEST even if an earlier deploy left it owned by www-data.
 git_dest() { git -c safe.directory="$DEST" -C "$DEST" "$@"; }
 
-echo "==> Deploying monster ($BRANCH) to $DEST"
+echo "==> Deploying monster ($BRANCH) to $DEST as $APP_USER"
+if [[ -n "$CURRENT_OWNER" && "$CURRENT_OWNER" != "$APP_USER" ]]; then
+    echo "==> data/ moves from $CURRENT_OWNER to $APP_USER: point the site at $APP_USER's PHP-FPM pool right after this"
+fi
 
 # ---- 1. Pre-deploy snapshot ---------------------------------------------------
 FRESH=1
@@ -61,7 +75,7 @@ if [[ -f "$DEST/data/db.sqlite" ]]; then
     FRESH=0
     if [[ -f "$DEST/vendor/autoload.php" && -f "$DEST/bin/backup.php" ]]; then
         echo "==> Taking pre-deploy snapshot"
-        sudo -u "$APP_USER" php "$DEST/bin/backup.php" pre-deploy \
+        sudo -u "$CURRENT_OWNER" php "$DEST/bin/backup.php" pre-deploy \
             || die "pre-deploy snapshot failed; not deploying (fix it, or back up data/ by hand first)"
     else
         echo "  (warn: no bin/backup.php or vendor/ yet; skipping pre-deploy snapshot)"
