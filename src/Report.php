@@ -87,8 +87,8 @@ final class Report
 
     /**
      * Revenue, expenses and profit for the filtered period, plus the product
-     * margin: what item-linked sales earned over what those cans cost (each
-     * item's average cost). Unlike counting every restock as a cost, stock that
+     * margin: what item-linked sales earned over what those units cost (the
+     * item's average cost when each was sold). Unlike counting every restock as a cost, stock that
      * is still on the shelf does not make a period look worse.
      *
      * @param array{type?: string, category?: string, from?: string, to?: string} $filters
@@ -130,7 +130,7 @@ final class Report
 
     /**
      * Item-linked sales per product, best profit first. Cost is units sold x
-     * the item's average cost per can.
+     * the item's average cost per unit when each sale was made.
      *
      * @param array{type?: string, category?: string, from?: string, to?: string} $filters
      * @return list<array{id: string, label: string, units: float, sales: int, revenue: float, cost: float, profit: float, marginPct: ?float}>
@@ -151,7 +151,9 @@ final class Report
             $r['units'] += $t->qty;
             $r['sales']++;
             $r['revenue'] += $t->amount;
-            $r['cost'] += $t->qty * $item->unitCost;
+            // The cost recorded with the sale; older rows without one fall
+            // back to the item's cost today.
+            $r['cost'] += $t->qty * ($t->unitCost ?? $item->unitCost);
             $rows[$t->itemId] = $r;
         }
         $out = [];

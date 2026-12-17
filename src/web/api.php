@@ -487,7 +487,7 @@ function api_txn(Monster\App $app, Transaction $t, ?array $ctx = null): array
         'signed' => round($t->signed(), 2),
         'category' => $t->category,
         'note' => $t->note,
-        'item' => $t->itemId === '' ? null : ['id' => $t->itemId, 'label' => itemLabel($item, '(deleted item)'), 'qty' => round($t->qty, 4)],
+        'item' => $t->itemId === '' ? null : ['id' => $t->itemId, 'label' => itemLabel($item, '(deleted item)'), 'qty' => round($t->qty, 4), 'unit_cost' => $t->unitCost],
         'customer' => $t->customerId === '' ? null : ['id' => $t->customerId, 'name' => $customer?->name ?? '(deleted customer)'],
         // Tab charges move no money until they are paid, so they have no account.
         'paid_with' => $t->customerId !== '' ? 'tab' : ($account !== null ? 'account' : 'untracked'),

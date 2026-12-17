@@ -1188,6 +1188,72 @@ assertHas(abs(cashBal('acct_bank') - $bankBefore) < 0.001 ? 'ok' : '', 'ok', 'th
 assertHas(abs(cashApp()->cash->cashFlow()['totals']['tabPayments'] - $flowBefore) < 0.001 ? 'ok' : '', 'ok', 'cash flow still counts the payment');
 
 // ---------------------------------------------------------------------------
+// COST HISTORY: a sale keeps the cost it was made at, and a deleted or
+// corrected restock takes its price back out of the item's average cost.
+// ---------------------------------------------------------------------------
+echo "\nCOST HISTORY\n";
+curl("$base/inventory/save", $cookie, 'POST', [
+    'csrf' => $csrfOf(curl("$base/inventory", $cookie)), 'id' => '', 'name' => 'Costly', 'variant' => 'test',
+    'sku' => 'ED-COST', 'qtyOnHand' => '10', 'unitCost' => '2.00', 'unitPrice' => '4.00', 'reorderAt' => '0',
+]);
+$costId = '';
+foreach (cashApp()->inv->all() as $it) { if ($it->sku === 'ED-COST') { $costId = $it->id; } }
+$costItem = static fn() => cashApp()->inv->find($costId);
+$txnByNote = static function (string $note) {
+    foreach (cashApp()->txns->all() as $t) { if ($t->note === $note) { return $t; } }
+    return null;
+};
+$saveTxn = static function (array $fields) use ($base, $cookie, $csrfOf): string {
+    return curl("$base/transactions/save", $cookie, 'POST', $fields + ['csrf' => $csrfOf(curl("$base/transactions", $cookie)), 'category' => 'Stock', 'date' => date('Y-m-d')]);
+};
+
+// A sale at $2.00 a unit keeps that cost after a pricier restock.
+$saveTxn(['id' => '', 'type' => 'sale', 'amount' => '8.00', 'note' => 'cost sale', 'itemId' => $costId, 'qty' => '2']);
+assertHas((string) $txnByNote('cost sale')?->unitCost, '2', 'a linked sale records the item cost when made ($2.00)');
+curl("$base/inventory/restock", $cookie, 'POST', ['csrf' => $csrfOf(curl("$base/inventory", $cookie)), 'id' => $costId, 'qty' => '8', 'cost' => '4.00']);
+assertHas(abs($costItem()->unitCost - 3.0) < 0.0001 ? 'ok' : '', 'ok', 'restocking 8 at $4 onto 8 at $2 averages to $3.00');
+$costRow = null;
+foreach ((new \Monster\Report(cashApp()->txns, cashApp()->inv))->products([]) as $p) { if ($p['id'] === $costId) { $costRow = $p; } }
+assertHas(abs(($costRow['cost'] ?? -1) - 4.0) < 0.001 ? 'ok' : '', 'ok', 'the Report still costs that sale at 2 x $2.00, not the new average');
+
+// Deleting the Restock-button expense takes its lot back out.
+$restockTxn = $txnByNote('Restock 8 × ' . \Monster\itemLabel($costItem()));
+curl("$base/transactions/delete", $cookie, 'POST', ['csrf' => $csrfOf(curl("$base/transactions", $cookie)), 'id' => $restockTxn?->id ?? '']);
+assertHas($costItem()->qtyOnHand === 8 && abs($costItem()->unitCost - 2.0) < 0.0001 ? 'ok' : '', 'ok', 'deleting the restock restores 8 units at $2.00');
+
+// A typo ($25 a unit instead of $2.50) fixed by editing the amount.
+$saveTxn(['id' => '', 'type' => 'expense', 'amount' => '200.00', 'note' => 'typo restock', 'itemId' => $costId, 'qty' => '8']);
+assertHas(abs($costItem()->unitCost - 13.5) < 0.0001 ? 'ok' : '', 'ok', 'a $25-a-unit restock pushes the cost to $13.50');
+$typo = $txnByNote('typo restock');
+$saveTxn(['id' => $typo?->id ?? '', 'type' => 'expense', 'amount' => '20.00', 'note' => 'typo restock', 'itemId' => $costId, 'qty' => '8']);
+assertHas($costItem()->qtyOnHand === 16 && abs($costItem()->unitCost - 2.25) < 0.0001 ? 'ok' : '', 'ok', 'correcting it to $2.50 a unit gives 16 at $2.25');
+curl("$base/transactions/delete", $cookie, 'POST', ['csrf' => $csrfOf(curl("$base/transactions", $cookie)), 'id' => $typo?->id ?? '']);
+assertHas($costItem()->qtyOnHand === 8 && abs($costItem()->unitCost - 2.0) < 0.0001 ? 'ok' : '', 'ok', 'deleting it restores 8 at $2.00');
+
+// Moving a sale to another item takes that item's cost; changing only the
+// quantity keeps the cost it was sold at.
+$sale = $txnByNote('cost sale');
+$saveTxn(['id' => $sale?->id ?? '', 'type' => 'sale', 'amount' => '12.00', 'note' => 'cost sale', 'itemId' => $costId, 'qty' => '3']);
+assertHas((string) $txnByNote('cost sale')?->unitCost, '2', 'changing a sale\'s quantity keeps its recorded cost');
+$saveTxn(['id' => $sale?->id ?? '', 'type' => 'sale', 'amount' => '12.00', 'note' => 'cost sale', 'itemId' => $negId, 'qty' => '3']);
+assertHas(abs(($txnByNote('cost sale')?->unitCost ?? -1) - cashApp()->inv->find($negId)->unitCost) < 0.0001 ? 'ok' : '', 'ok', 'moving a sale to another item takes that item\'s cost');
+
+// Upgrade: a store from before the column existed gets each linked sale's
+// cost filled in from the item, so the Report shows the same figures.
+$oldDb = tempnam(sys_get_temp_dir(), 'monster_old_') . '.sqlite';
+new \Monster\Storage($oldDb);
+$pdoOld = new \PDO('sqlite:' . $oldDb);
+$pdoOld->exec('ALTER TABLE transactions DROP COLUMN unitCost');
+$pdoOld->exec("INSERT INTO inventory (id, name, qtyOnHand, unitCost, unitPrice, createdAt, updatedAt) VALUES ('inv_old', 'Old', 5, 1.25, 3, 0, 0)");
+$pdoOld->exec("INSERT INTO transactions (id, type, amount, date, createdAt, itemId, qty) VALUES ('t_sale', 'sale', 6, '2026-01-01', 0, 'inv_old', 2), ('t_exp', 'expense', 9, '2026-01-01', 0, 'inv_old', 3), ('t_free', 'sale', 4, '2026-01-01', 0, '', 1)");
+$pdoOld = null;
+$upgraded = new \Monster\TransactionRepository(new \Monster\Storage($oldDb));
+$byId = [];
+foreach ($upgraded->all() as $t) { $byId[$t->id] = $t->unitCost; }
+assertHas(($byId['t_sale'] ?? null) === 1.25 && array_key_exists('t_exp', $byId) && $byId['t_exp'] === null && $byId['t_free'] === null ? 'ok' : '', 'ok', 'upgrade fills in linked sales\' cost and leaves other entries empty');
+@unlink($oldDb);
+
+// ---------------------------------------------------------------------------
 // API TESTS (before server shutdown)
 // ---------------------------------------------------------------------------
 echo "\nAPI TESTS\n";

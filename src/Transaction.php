@@ -34,6 +34,10 @@ final class Transaction
     /** Money account the cash went into / came out of, or '' when untracked
      *  (older entries, and tab charges, which move no cash until paid). */
     public string $accountId = '';
+    /** For a linked sale: the item's average cost per unit when it was sold,
+     *  so later restocks at another price don't change its margin. Null for
+     *  expenses, unlinked sales and sales of a deleted item. */
+    public ?float $unitCost = null;
 
     /**
      * @param array<string, mixed> $row
@@ -52,6 +56,7 @@ final class Transaction
         $t->customerId = (string) ($row['customerId'] ?? '');
         $t->qty = (float) ($row['qty'] ?? 1);
         $t->accountId = (string) ($row['accountId'] ?? '');
+        $t->unitCost = isset($row['unitCost']) && $row['unitCost'] !== '' ? (float) $row['unitCost'] : null;
         return $t;
     }
 
@@ -70,6 +75,7 @@ final class Transaction
             'customerId' => $this->customerId,
             'qty' => round($this->qty, 4),
             'accountId' => $this->accountId,
+            'unitCost' => $this->unitCost === null ? null : round($this->unitCost, 4),
         ];
     }
 

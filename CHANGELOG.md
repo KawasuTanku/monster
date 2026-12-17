@@ -152,6 +152,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   servers holding ports 8137/8138, which later runs then tested against.
 - Expired session files in `data/sessions/` are now cleaned up (Ubuntu's PHP
   cleanup cron never covered the app's own session directory).
+- **Past margins moved with every restock**: the Report costed every sale
+  at the item's average cost today. A linked sale now records the cost when
+  it is made (existing sales take today's cost on upgrade, so no figure
+  changes), and the API shows it as `unit_cost`.
+- **A restock's price could not be taken back**: deleting a restock, or
+  correcting its amount or quantity, undid the units but left its price in
+  the item's average cost (a $25-instead-of-$2.50 typo stuck until the cost
+  was edited by hand). The lot is now taken back out of the average. The
+  Restock button and stock expenses share one path for this.
 - **Deleting a customer** also deleted their tab payments, which took that
   money out of the account it was paid into and out of cash flow. Their
   payments (and charges) are now kept as history.

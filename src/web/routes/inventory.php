@@ -99,14 +99,11 @@ if ($uri === '/inventory/restock' && $method === 'POST') {
         $item = $app->inv->find($_POST['id'] ?? '');
         $qty = max(0, (int) ($_POST['qty'] ?? 0));
         if ($item !== null && $qty > 0) {
-            // Per-can cost for THIS batch; defaults to the item's current
-            // unitCost so a plain restock keeps the existing cost when no
-            // price is supplied. Weighted-average the new lot into unitCost.
+            // Cost per unit for THIS batch; defaults to the item's current
+            // cost. Logged as a stock expense linked to the item, which puts
+            // the units on the shelf and averages the batch into the item's
+            // cost (Stock::apply), so deleting it later takes both back out.
             $batchCost = (float) ($_POST['cost'] ?? $item->unitCost);
-            $item->unitCost = $item->averageCost((float) $qty, $batchCost);
-            $item->qtyOnHand += $qty;
-            $app->inv->save($item);
-            // Auto-post the cost of goods as a COGS expense linked to this item.
             $cost = round($batchCost * $qty, 2);
             $t = new Transaction();
             $t->id = bin2hex(random_bytes(12));
@@ -119,6 +116,7 @@ if ($uri === '/inventory/restock' && $method === 'POST') {
             $t->itemId = $item->id;
             $t->qty = (float) $qty;
             $t->accountId = postedAccountId($app);
+            $app->stock->apply($t);
             $app->txns->save($t);
             setFlash('Restocked ' . $qty . ' — cost of $' . money($cost) . ' logged.');
         }

@@ -98,6 +98,24 @@ final class InventoryItem
     }
 
     /**
+     * The average unit cost with a lot of `qty` units at `lotUnitCost` taken
+     * back out: the reverse of averageCost(), for a restock deleted or
+     * corrected. Exact while those units are still on hand; when some have
+     * been sold since, it is the best estimate. With nothing left besides the
+     * lot (or a result below zero) the cost stays as it is. Pure.
+     */
+    public function withoutLot(float $qty, float $lotUnitCost): float
+    {
+        $onHand = max(0, $this->qtyOnHand);
+        $remaining = $onHand - $qty;
+        if ($qty <= 0.0 || $remaining <= 0) {
+            return $this->unitCost;
+        }
+        $value = $onHand * $this->unitCost - $qty * $lotUnitCost;
+        return $value < 0 ? $this->unitCost : round($value / $remaining, 4);
+    }
+
+    /**
      * Units to order to bring stock back up to (and a little above) the reorder
      * threshold. Returns 0 when the item isn't flagged low. Suggests topping up
      * to double the threshold so a single restock covers near-term demand.

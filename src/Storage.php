@@ -169,6 +169,13 @@ SQL);
         // before accounts existed never change an account's balance.
         $this->addColumnIfMissing('transactions', 'accountId', "TEXT NOT NULL DEFAULT ''");
         $this->addColumnIfMissing('tab_payments', 'accountId', "TEXT NOT NULL DEFAULT ''");
+        // Cost per unit of a linked sale when it was made. Existing sales take
+        // the item's cost today, which is what the Report already showed for
+        // them, so nothing moves on upgrade and later restocks no longer do.
+        if ($this->addColumnIfMissing('transactions', 'unitCost', 'REAL')) {
+            $this->pdo->exec("UPDATE transactions SET unitCost = (SELECT unitCost FROM inventory WHERE inventory.id = transactions.itemId)
+                WHERE type = 'sale' AND itemId <> ''");
+        }
 
         // Import a legacy JSON store if present and the DB is empty.
         $legacyJson = dirname($this->file) . '/db.json';
@@ -179,14 +186,16 @@ SQL);
         $this->seedDefaultAccounts();
     }
 
-    private function addColumnIfMissing(string $table, string $column, string $definition): void
+    /** Add a column unless it exists. Returns whether it was added. */
+    private function addColumnIfMissing(string $table, string $column, string $definition): bool
     {
         foreach ($this->pdo->query("PRAGMA table_info($table)")->fetchAll() as $col) {
             if ($col['name'] === $column) {
-                return;
+                return false;
             }
         }
         $this->pdo->exec("ALTER TABLE $table ADD COLUMN $column $definition");
+        return true;
     }
 
     /**
@@ -305,7 +314,7 @@ SQL);
         $this->seedDefaultAccounts();
     }
 
-    private const TX_COLS = ['id', 'type', 'amount', 'category', 'note', 'date', 'createdAt', 'itemId', 'qty', 'customerId', 'accountId'];
+    private const TX_COLS = ['id', 'type', 'amount', 'category', 'note', 'date', 'createdAt', 'itemId', 'qty', 'customerId', 'accountId', 'unitCost'];
     private const PAY_COLS = ['id', 'customerId', 'amount', 'date', 'note', 'createdAt', 'accountId'];
     private const ACCOUNT_COLS = ['id', 'name', 'kind', 'openingBalance', 'openingDate', 'archived', 'sortOrder', 'createdAt'];
     private const CASH_COLS = ['id', 'kind', 'accountId', 'toAccountId', 'amount', 'counted', 'date', 'note', 'createdAt'];

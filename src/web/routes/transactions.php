@@ -71,9 +71,8 @@ if ($uri === '/transactions/save' && $method === 'POST') {
 
     // Optional inventory link. A linked sale takes cans off the shelf and a
     // linked expense (a stock purchase) puts them on. An edit that changes the
-    // item, quantity or type undoes the old effect and applies the new one, so
-    // stock stays in step; the purchase cost is averaged in only when first
-    // recorded.
+    // item, quantity or type (or a purchase's amount) undoes the old effect and
+    // applies the new one, so stock and the item's average cost stay in step.
     $t->itemId = trim((string) ($_POST['itemId'] ?? ''));
     $t->qty = $t->itemId !== '' ? max(0.0, (float) ($_POST['qty'] ?? 1)) : 1.0;
     // An unknown item is dropped, unless it is the entry's existing link (an
@@ -83,8 +82,13 @@ if ($uri === '/transactions/save' && $method === 'POST') {
     }
     $touched = [];
     if (!$isEdit) {
-        $touched[] = $app->stock->apply($t, 1, true);
+        $touched[] = $app->stock->apply($t, 1);
     } elseif ($before !== null && \Monster\Stock::changed($before, $t)) {
+        // Another item, or a sale that was an expense, takes the cost of the
+        // item it now sells; a changed quantity keeps the cost it was sold at.
+        if ($t->itemId !== $before->itemId || $t->type !== $before->type || $t->type !== Transaction::TYPE_SALE) {
+            $t->unitCost = null;
+        }
         $touched[] = $app->stock->apply($before, -1);
         $touched[] = $app->stock->apply($t, 1);
     }
