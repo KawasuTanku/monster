@@ -566,8 +566,17 @@ if ($expId !== '') {
 $invExpDel = curl("$base/inventory", $cookie);
 assertHas($invExpDel, '$168.00', 'stock value back to 12 x 14 = 168 after deleting linked expense');
 
-// Delete it.
-curl("$base/inventory/delete", $cookie, 'POST', ['csrf' => $csrfInv, 'id' => $invId]);
+// An item with sales or restocks can't be deleted (its sales would drop out
+// of Report -> Products while still counting in revenue).
+$blocked = curl("$base/inventory/delete", $cookie, 'POST', ['csrf' => $csrfInv, 'id' => $invId]);
+assertHas($blocked, 'tick Discontinued instead', 'an item with history cannot be deleted');
+assertHas(curl("$base/inventory", $cookie), '(ED-ORG)', 'the item is still there');
+// Once its entries are gone it can be.
+foreach ($pdoMig->query("SELECT id FROM transactions WHERE itemId = " . $pdoMig->quote($invId))->fetchAll(\PDO::FETCH_COLUMN) as $tid) {
+    curl("$base/transactions/delete", $cookie, 'POST', ['csrf' => $csrfT, 'id' => $tid]);
+}
+$deleted = curl("$base/inventory/delete", $cookie, 'POST', ['csrf' => $csrfInv, 'id' => $invId]);
+assertHas($deleted, 'deleted.', 'an item with no history can be deleted');
 $invDel = curl("$base/inventory", $cookie);
 assertMissing($invDel, '(ED-ORG)', 'inventory item removed after delete');
 

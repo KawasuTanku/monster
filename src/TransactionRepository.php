@@ -102,6 +102,12 @@ final class TransactionRepository
         }));
     }
 
+    /** How many transactions (sales or restocks) are linked to an item. */
+    public function countForItem(string $itemId): int
+    {
+        return count(array_filter($this->all(), static fn(Transaction $t): bool => $t->itemId === $itemId));
+    }
+
     /** @return list<Transaction> Sales for a single customer, newest first. */
     public function forCustomer(string $customerId): array
     {

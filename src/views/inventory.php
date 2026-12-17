@@ -177,7 +177,7 @@ $back = $onlyReorder ? '<input type="hidden" name="back" value="reorder">' : '';
                     <form method="post" action="/inventory/delete" class="inline">
                         <input type="hidden" name="csrf" value="<?= csrfToken() ?>">
                         <input type="hidden" name="id" value="<?= e($i->id) ?>">
-                        <button type="submit" class="link danger icon-btn" title="Delete" aria-label="Delete" data-confirm="Delete <?= e(itemLabel($i)) ?>? Its sales history stays."><?= trashIcon() ?></button>
+                        <button type="submit" class="link danger icon-btn" title="Delete" aria-label="Delete" data-confirm="Delete <?= e(itemLabel($i)) ?>?"><?= trashIcon() ?></button>
                     </form>
                     <?php endif; ?>
                 </td>

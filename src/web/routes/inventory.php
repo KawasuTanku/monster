@@ -128,7 +128,17 @@ if ($uri === '/inventory/restock' && $method === 'POST') {
 
 if ($uri === '/inventory/delete' && $method === 'POST') {
     if (csrfValid($_POST['csrf'] ?? null)) {
-        $app->inv->delete($_POST['id'] ?? '');
+        $item = $app->inv->find((string) ($_POST['id'] ?? ''));
+        $used = $item !== null ? $app->txns->countForItem($item->id) : 0;
+        if ($used > 0) {
+            // Deleting it would drop its sales out of Report -> Products while
+            // they still count in revenue. Discontinuing keeps the history.
+            setFlash(itemLabel($item) . ' has ' . $used . ' sale' . ($used === 1 ? '' : 's') . ' or restock' . ($used === 1 ? '' : 's')
+                . ', so it can\'t be deleted. Edit it and tick Discontinued instead: it leaves Sell and the reorder list and keeps its history.');
+        } elseif ($item !== null) {
+            $app->inv->delete($item->id);
+            setFlash(itemLabel($item) . ' deleted.');
+        }
     }
     header('Location: /inventory'); return;
 }

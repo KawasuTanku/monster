@@ -81,6 +81,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   budgets in backups. Restoring an older backup that has budgets still works.
 
 ### Changed
+- **Inventory**: an item with sales or restocks can no longer be deleted,
+  since its sales would drop out of Report → Products while still counting
+  in revenue. Mark it Discontinued instead (it leaves Sell and the reorder
+  list and keeps its history). Items with no history can still be deleted.
 - Shorter menu: Dashboard, Sell, Transactions, Tabs, Accounting, Inventory,
   Report, Settings. Users and Backups are linked from Settings. Phones get
   Sell in the tab bar (Tabs moves to the Dashboard and Settings) and a
