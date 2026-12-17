@@ -141,7 +141,9 @@ GitHub Actions runs the same test on every push and pull request
 ## Deploying
 
 Production: Caddy serves `/opt/caddy/monster.warpstrand.com/web` and passes PHP
-to **PHP-FPM 8.3**, whose pool runs as **`www-data`**. Caddy obtains and renews
+to **PHP-FPM 8.3** through Monster's own pool (`[monster]`, socket
+`/run/php/php_monster.sock`), which runs as its own user **`php_monster`**, so
+other sites' PHP on the server cannot read its data. Caddy obtains and renews
 the TLS certificate automatically through the ACME DNS challenge (Porkbun API).
 See `deploy-caddyfile.example`.
 
@@ -157,14 +159,15 @@ It:
 2. syncs the code to `origin/main` (`data/` and `vendor/` are never touched),
 3. builds the autoloader,
 4. makes the code **root-owned and read-only** to the app; only `data/` is
-   owned by `www-data`. `db.sqlite` and backups are set to `0600`,
+   owned by the app user (`php_monster`; the deploy keeps whoever owns the
+   database now, `APP_USER=...` moves it). `db.sqlite` and backups are `0600`,
 5. reloads PHP-FPM so the new code is picked up.
 
 **First install:** until an account exists, whoever opens `/setup` first becomes
 admin. Create the admin from the shell instead:
 
 ```bash
-sudo -u www-data php bin/create-admin.php <username>
+sudo -u php_monster php bin/create-admin.php <username>
 ```
 
 ## Users & roles
@@ -180,7 +183,7 @@ sudo -u www-data php bin/create-admin.php <username>
 Locked out, or forgot the admin password? On the server:
 
 ```bash
-sudo -u www-data php bin/create-admin.php <username> --reset
+sudo -u php_monster php bin/create-admin.php <username> --reset
 ```
 
 This sets a new password, makes the user an admin and clears their login lockout.
@@ -194,7 +197,7 @@ into the users table automatically, with the owner as admin.
 - A **daily snapshot** (`daily-YYYYMMDD.json`) is taken on the first request of
   each day the site is used; the 14 newest are kept. **Manual** snapshots
   (`monster-…json`, including `pre-deploy` ones) are kept until deleted.
-- Take one from the shell with `sudo -u www-data php bin/backup.php [label]`.
+- Take one from the shell with `sudo -u php_monster php bin/backup.php [label]`.
 - Snapshots hold the **business data only**: transactions, inventory,
   customers, tab payments, money accounts, cash entries, categories and
   restock settings. They contain **no
@@ -261,5 +264,6 @@ token in its `API_KEY` variable locally; don't commit it.
   microphone, location and other unused features. (The CSP still allows inline
   scripts; moving them into files would let it drop `'unsafe-inline'`.)
 - **Files**: `data/` lives outside the web root. `db.sqlite` and backups are
-  `0600`, owned by `www-data`; the code is root-owned, so the app cannot
+  `0600`, owned by `php_monster` (its own PHP-FPM pool user, not shared with
+  other sites); the code is root-owned, so the app cannot
   modify itself.

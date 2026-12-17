@@ -4,7 +4,7 @@
  * CLI: force a fresh JSON snapshot of the Monster store into data/backups/.
  *
  * Usage (from the deploy root, as the app user so it can read data/):
- *   sudo -u www-data php bin/backup.php [label]
+ *   sudo -u php_monster php bin/backup.php [label]
  *
  * Prints the written backup path on success. Intended to be chained before the
  * remote-push script (scripts/backup-remote.sh) so a cron job always ships a

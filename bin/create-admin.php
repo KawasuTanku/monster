@@ -5,12 +5,12 @@
  *
  * Backups no longer contain user accounts, so this is the recovery path after a
  * total data loss (or a forgotten admin password):
- *   1. sudo -u www-data php bin/create-admin.php <username>
+ *   1. sudo -u php_monster php bin/create-admin.php <username>
  *   2. sign in, then restore a backup from the Backups page.
  *
  * Usage (from the deploy root, as the app user so it can write data/):
- *   sudo -u www-data php bin/create-admin.php <username>           create a new admin
- *   sudo -u www-data php bin/create-admin.php <username> --reset   set a new password on an
+ *   sudo -u php_monster php bin/create-admin.php <username>           create a new admin
+ *   sudo -u php_monster php bin/create-admin.php <username> --reset   set a new password on an
  *                                                                  existing user, make it admin
  *                                                                  and clear its login lockout
  *

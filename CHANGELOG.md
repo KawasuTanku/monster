@@ -121,6 +121,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Smoke test starts from, and cleans up, a fresh test data directory.
 
 ### Security
+- Production runs in its own PHP-FPM pool as user `php_monster` (socket
+  `/run/php/php_monster.sock`) instead of the `www-data` pool shared with
+  another site, so a bug in that site can no longer read Monster's database
+  or backups. `deploy.sh` now keeps the data with its current owner by
+  default and takes the pre-deploy snapshot as that owner, so moving to a
+  new pool user (`APP_USER=php_monster`) works and later plain deploys
+  don't hand the data back to `www-data`.
 - "Delete all transactions" is admin-only (it was open to members).
 - Sessions end when the user is deleted or their password changes; changing
   your own password keeps the current session.

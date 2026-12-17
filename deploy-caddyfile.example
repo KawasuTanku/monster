@@ -3,7 +3,9 @@
 # Production layout:
 #   - code in /opt/caddy/monster.warpstrand.com (deployed by deploy.sh)
 #   - only web/ is the document root; data/ is never served
-#   - PHP runs in PHP-FPM 8.3 (check the socket with: ls /run/php/)
+#   - PHP runs in Monster's own PHP-FPM 8.3 pool as user php_monster, defined in
+#     /etc/php/8.3/fpm/pool.d/monster.conf (listen /run/php/php_monster.sock,
+#     listen.owner php_monster, listen.group caddy, listen.mode 0660)
 #
 # TLS: Caddy obtains and renews the certificate itself using the ACME DNS
 # challenge through the registrar's API (Porkbun), so no inbound port is needed
@@ -27,7 +29,7 @@ monster.warpstrand.com {
 	# encode zstd gzip
 
 	# Sends every request that isn't a real file to index.php (the router).
-	php_fastcgi unix//run/php/php8.3-fpm.sock
+	php_fastcgi unix//run/php/php_monster.sock
 
 	file_server
 }

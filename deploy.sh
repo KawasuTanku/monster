@@ -2,8 +2,9 @@
 #
 # deploy.sh — pull the latest Monster app into the Caddy doc root.
 #
-# Server layout: Caddy serves DEST/web and hands PHP to PHP-FPM, whose pool runs
-# as www-data. Run this script as root (sudo ./deploy.sh).
+# Server layout: Caddy serves DEST/web and hands PHP to Monster's own PHP-FPM
+# pool, which runs as php_monster (APP_USER). Run this script as root
+# (sudo ./deploy.sh).
 #
 # What it does:
 #   1. takes a pre-deploy snapshot of the data with bin/backup.php (live data/
@@ -14,8 +15,8 @@
 #        - DEST exists but no .git  -> git init + remote + force-checkout
 #      then removes files deleted upstream from web/, src/ and bin/
 #   3. builds the autoloader with composer (no plugins, no scripts)
-#   4. sets ownership: code is root-owned and read-only to www-data, so a bug in
-#      the app cannot rewrite the app; only data/ is writable by www-data
+#   4. sets ownership: code is root-owned and read-only to the app user, so a
+#      bug in the app cannot rewrite the app; only data/ is writable by it
 #   5. reloads PHP-FPM so OPcache picks up the new code
 #
 # data/ and vendor/ are gitignored, so git never touches them: `checkout -f`
@@ -61,7 +62,7 @@ id "$APP_USER" >/dev/null 2>&1 || die "app user '$APP_USER' does not exist"
 exec 9>/run/monster-deploy.lock
 flock -n 9 || die "another deploy is already running"
 
-# Run git as root against DEST even if an earlier deploy left it owned by www-data.
+# Run git as root against DEST even if an earlier deploy left it owned by the app user.
 git_dest() { git -c safe.directory="$DEST" -C "$DEST" "$@"; }
 
 echo "==> Deploying monster ($BRANCH) to $DEST as $APP_USER"
