@@ -107,9 +107,9 @@ if (preg_match('#^/tabs/([a-zA-Z0-9_-]+)/charge$#', $uri, $m) && $method === 'PO
             $t->customerId = $customer->id;
             $t->itemId = $linkedItemId;
             $t->qty = $linkedQty;
-            $app->stock->apply($t);
+            $touched = [$app->stock->apply($t)];
             $app->txns->save($t);
-            setFlash('Charge added.');
+            setFlash('Charge added.' . \Monster\Stock::shortWarning($touched));
         }
     }
     header('Location: /tabs/' . $m[1]); return;
@@ -145,10 +145,9 @@ if (preg_match('#^/tabs/([a-zA-Z0-9_-]+)/delete$#', $uri, $m) && $method === 'PO
             if (abs($balance) > 0.005) {
                 setFlash('Cannot delete: customer still has a balance of $' . money($balance) . '.');
             } else {
-                // Delete their payments (charges remain as financial history).
-                foreach ($app->tabs->forCustomer($customer->id) as $pay) {
-                    $app->tabs->delete($pay->id);
-                }
+                // Only the customer goes. Their charges and payments stay as
+                // history: the payments are money that really came into an
+                // account, so deleting them would change balances and cash flow.
                 $app->customers->delete($customer->id);
                 setFlash('Customer deleted.');
             }

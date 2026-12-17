@@ -100,6 +100,7 @@ if ($uri === '/sell/record' && $method === 'POST') {
     $note = trim((string) ($_POST['note'] ?? ''));
     $category = $app->categories->ensure('Retail');
     $units = 0;
+    $touched = [];
     foreach ($lines as $line) {
         $t = new Transaction();
         $t->id = bin2hex(random_bytes(12));
@@ -113,13 +114,13 @@ if ($uri === '/sell/record' && $method === 'POST') {
         $t->qty = (float) $line['qty'];
         $t->accountId = $accountId;
         $t->customerId = $customer?->id ?? '';
-        $app->stock->apply($t);
+        $touched[] = $app->stock->apply($t);
         $app->txns->save($t);
         $units += $line['qty'];
     }
     $_SESSION['sellPayTo'] = $payTo;
     $where = $customer !== null ? 'on ' . $customer->name . "'s tab" : 'to ' . ($app->accounts->find($accountId)?->name ?? 'the account');
-    setFlash('Sold ' . $units . ' unit' . ($units === 1 ? '' : 's') . ' for $' . money($total) . ', ' . $where . '.');
+    setFlash('Sold ' . $units . ' unit' . ($units === 1 ? '' : 's') . ' for $' . money($total) . ', ' . $where . '.' . \Monster\Stock::shortWarning($touched));
     header('Location: /sell'); return;
 }
 

@@ -152,6 +152,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   servers holding ports 8137/8138, which later runs then tested against.
 - Expired session files in `data/sessions/` are now cleaned up (Ubuntu's PHP
   cleanup cron never covered the app's own session directory).
+- **Deleting a customer** also deleted their tab payments, which took that
+  money out of the account it was paid into and out of cash flow. Their
+  payments (and charges) are now kept as history.
+- **Stock could drift up**: stock stopped at 0, so a sale of more than was
+  on hand, once deleted or edited, put back more than had been there. Stock
+  can now go below zero (a sale recorded before its restock), shown in red
+  on Inventory with a warning when it happens; it holds no stock value, and
+  a restock averages in only what is really on hand.
 - **Needs reorder**: sales velocity counted a sale by when it was entered,
   not its date, so back-entering old sales looked like a rush and flagged
   items for reorder (and late-entered sales fell in the wrong window). It now

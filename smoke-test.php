@@ -1120,6 +1120,74 @@ assertHas($lockedStill, 'Too many failed attempts', 'correct password rejected w
 @unlink($jarL);
 
 // ---------------------------------------------------------------------------
+// STOCK BELOW ZERO: a sale before its restock takes stock negative instead of
+// clamping at 0, so deleting the sale restores exactly what was there.
+// ---------------------------------------------------------------------------
+echo "\nSTOCK BELOW ZERO\n";
+$csrfOf = static function (string $page): string {
+    return preg_match('/name="csrf" value="([^"]+)"/', $page, $mm) ? $mm[1] : '';
+};
+$csrfNeg = $csrfOf(curl("$base/inventory", $cookie));
+curl("$base/inventory/save", $cookie, 'POST', [
+    'csrf' => $csrfNeg, 'id' => '', 'name' => 'Negative', 'variant' => 'test',
+    'sku' => 'ED-NEG', 'qtyOnHand' => '2', 'unitCost' => '1.00', 'unitPrice' => '3.00', 'reorderAt' => '0',
+]);
+$negItem = null;
+foreach (cashApp()->inv->all() as $it) { if ($it->sku === 'ED-NEG') { $negItem = $it; } }
+$negId = $negItem?->id ?? '';
+$negQty = static fn(): int => cashApp()->inv->find($negId)?->qtyOnHand ?? PHP_INT_MIN;
+$sellNeg = static function () use ($base, $cookie, $negId, $csrfOf): string {
+    return curl("$base/sell/record", $cookie, 'POST', [
+        'csrf' => $csrfOf(curl("$base/sell", $cookie)), 'qty' => [$negId => '5'], 'payTo' => 'acct:acct_bank',
+    ]);
+};
+$soldPage = $sellNeg();
+assertHas((string) $negQty(), '-3', 'selling 5 with 2 on hand leaves stock at -3, not 0');
+assertHas($soldPage, 'Stock below zero', 'the sale warns that stock went below zero');
+assertHas(curl("$base/inventory", $cookie), 'More sold than recorded on hand', 'Inventory marks the short item');
+$negSale = null;
+foreach (cashApp()->txns->all() as $t) { if ($t->itemId === $negId) { $negSale = $t; break; } }
+curl("$base/transactions/delete", $cookie, 'POST', ['csrf' => $csrfOf(curl("$base/transactions", $cookie)), 'id' => $negSale?->id ?? '']);
+assertHas((string) $negQty(), '2', 'deleting that sale restores stock to exactly 2');
+
+// Saving the item for another change keeps its short figure.
+$sellNeg();
+curl("$base/inventory/save", $cookie, 'POST', [
+    'csrf' => $csrfOf(curl("$base/inventory", $cookie)), 'id' => $negId, 'name' => 'Negative', 'variant' => 'test',
+    'sku' => 'ED-NEG', 'qtyOnHand' => '-3', 'unitCost' => '1.00', 'unitPrice' => '3.50', 'reorderAt' => '0',
+]);
+assertHas((string) $negQty(), '-3', 'editing a short item\'s price keeps stock at -3');
+assertHas(abs(cashApp()->inv->find($negId)->stockValue()) < 0.001 ? 'ok' : '', 'ok', 'a short item holds no stock value');
+// A restock while short averages in only what is really on hand.
+curl("$base/inventory/restock", $cookie, 'POST', [
+    'csrf' => $csrfOf(curl("$base/inventory", $cookie)), 'id' => $negId, 'qty' => '10', 'cost' => '2.00',
+]);
+$negAfter = cashApp()->inv->find($negId);
+assertHas($negAfter->qtyOnHand === 7 && abs($negAfter->unitCost - 2.0) < 0.0001 ? 'ok' : '', 'ok', 'restocking 10 at $2 while at -3 leaves 7 at $2.00 each');
+
+// ---------------------------------------------------------------------------
+// DELETING A CUSTOMER keeps their payments: that money really came into an
+// account, so balances and cash flow must not change.
+// ---------------------------------------------------------------------------
+echo "\nDELETE CUSTOMER\n";
+$csrfDC = $csrfOf(curl("$base/tabs", $cookie));
+curl("$base/tabs/new", $cookie, 'POST', ['csrf' => $csrfDC, 'name' => 'Leaving Soon', 'note' => '']);
+$leaver = null;
+foreach (cashApp()->customers->all() as $c) { if ($c->name === 'Leaving Soon') { $leaver = $c; } }
+$leaverId = $leaver?->id ?? '';
+$csrfDC = $csrfOf(curl("$base/tabs/$leaverId", $cookie));
+curl("$base/tabs/$leaverId/charge", $cookie, 'POST', ['csrf' => $csrfDC, 'date' => date('Y-m-d'), 'amount' => '20.00', 'category' => 'Retail', 'note' => 'leaver charge']);
+curl("$base/tabs/$leaverId/payment", $cookie, 'POST', ['csrf' => $csrfDC, 'date' => date('Y-m-d'), 'amount' => '20.00', 'note' => 'leaver pays', 'accountId' => 'acct_bank']);
+$bankBefore = cashBal('acct_bank');
+$flowBefore = cashApp()->cash->cashFlow()['totals']['tabPayments'];
+$delPage = curl("$base/tabs/$leaverId/delete", $cookie, 'POST', ['csrf' => $csrfDC]);
+assertHas($delPage, 'Customer deleted.', 'a paid-up customer can be deleted');
+assertHas(cashApp()->customers->find($leaverId) === null ? 'ok' : '', 'ok', 'the customer is gone');
+assertHas(count(cashApp()->tabs->forCustomer($leaverId)) === 1 ? 'ok' : '', 'ok', 'their payment is kept');
+assertHas(abs(cashBal('acct_bank') - $bankBefore) < 0.001 ? 'ok' : '', 'ok', 'the Bank balance is unchanged by the delete');
+assertHas(abs(cashApp()->cash->cashFlow()['totals']['tabPayments'] - $flowBefore) < 0.001 ? 'ok' : '', 'ok', 'cash flow still counts the payment');
+
+// ---------------------------------------------------------------------------
 // API TESTS (before server shutdown)
 // ---------------------------------------------------------------------------
 echo "\nAPI TESTS\n";

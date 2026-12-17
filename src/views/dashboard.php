@@ -101,7 +101,7 @@ $owedTotal = array_sum(array_column($owed, 'balance'));
         <?php else: ?>
             <ul class="plain-list">
                 <?php foreach (array_slice($reorder, 0, 5) as $r): ?>
-                    <li><span><?= e(itemLabel($r['item'])) ?> <span class="muted small"><?= (int) $r['item']->qtyOnHand ?> left</span></span><span class="num"><?= $r['qty'] > 0 ? 'order ' . (int) $r['qty'] : '' ?></span></li>
+                    <li><span><?= e(itemLabel($r['item'])) ?> <span class="muted small"><?= $r['item']->qtyOnHand < 0 ? 'short ' . -$r['item']->qtyOnHand : (int) $r['item']->qtyOnHand . ' left' ?></span></span><span class="num"><?= $r['qty'] > 0 ? 'order ' . (int) $r['qty'] : '' ?></span></li>
                 <?php endforeach; ?>
             </ul>
             <p class="muted small"><a href="/inventory?view=reorder">Restock <?= count($reorder) ?> item<?= count($reorder) === 1 ? '' : 's' ?>, about $<?= money(array_sum(array_column($reorder, 'cost'))) ?> →</a></p>

@@ -65,10 +65,10 @@ final class InventoryItem
         ];
     }
 
-    /** Total capital tied up in this item's on-hand stock. */
+    /** Total capital tied up in this item's on-hand stock (none when below zero). */
     public function stockValue(): float
     {
-        return round($this->qtyOnHand * $this->unitCost, 2);
+        return round(max(0, $this->qtyOnHand) * $this->unitCost, 2);
     }
 
     /** True when stock has fallen to (or below) the reorder threshold. */
@@ -88,9 +88,12 @@ final class InventoryItem
         if ($addQty <= 0.0) {
             return $this->unitCost;
         }
-        $oldValue = $this->qtyOnHand * $this->unitCost;
+        // Stock below zero (sold before this restock) holds no value: those
+        // units are already gone, so only what is really on hand is blended.
+        $onHand = max(0, $this->qtyOnHand);
+        $oldValue = $onHand * $this->unitCost;
         $newValue = $oldValue + ($addQty * $addUnitCost);
-        $newQty = $this->qtyOnHand + $addQty;
+        $newQty = $onHand + $addQty;
         return $newQty > 0 ? round($newValue / $newQty, 4) : $addUnitCost;
     }
 
@@ -132,7 +135,7 @@ final class InventoryItem
         if ($v <= 0.0) {
             return INF;
         }
-        return round($this->qtyOnHand / $v, 1);
+        return round(max(0, $this->qtyOnHand) / $v, 1);
     }
 
     /**

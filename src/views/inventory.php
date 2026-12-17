@@ -31,7 +31,7 @@ $reorderCost = array_sum(array_column($reorder, 'cost'));
 
 <section class="cards">
     <div class="stat"><div class="label">Items</div><div class="value"><?= count($items) ?></div></div>
-    <div class="stat"><div class="label">Units on hand</div><div class="value"><?= array_sum(array_map(static fn($i) => $i->qtyOnHand, $items)) ?></div></div>
+    <div class="stat"><div class="label">Units on hand</div><div class="value"><?= array_sum(array_map(static fn($i) => max(0, $i->qtyOnHand), $items)) ?></div></div>
     <div class="stat"><div class="label">Stock value</div><div class="value">$<?= money($totalValue) ?></div></div>
     <a class="stat stat-link<?= $reorder !== [] ? ' danger' : '' ?><?= $onlyReorder ? ' selected' : '' ?>" href="<?= $onlyReorder ? '/inventory' : '/inventory?view=reorder' ?>">
         <div class="label">Needs reorder</div>
@@ -63,7 +63,7 @@ $reorderCost = array_sum(array_column($reorder, 'cost'));
     </div>
     <div class="row">
         <label>Qty on hand
-            <input type="number" min="0" step="1" name="qtyOnHand" required value="<?= $edit ? e((string) $edit->qtyOnHand) : '0' ?>">
+            <input type="number" min="<?= $edit ? min(0, $edit->qtyOnHand) : 0 ?>" step="1" name="qtyOnHand" required value="<?= $edit ? e((string) $edit->qtyOnHand) : '0' ?>">
         </label>
         <label>Unit cost ($)
             <input type="number" min="0" step="0.01" name="unitCost" required value="<?= $edit ? money($edit->unitCost) : '' ?>">
@@ -133,7 +133,7 @@ $back = $onlyReorder ? '<input type="hidden" name="back" value="reorder">' : '';
             <tr<?= $isHidden ? ' class="hidden-discontinued" hidden' : ($needsReorder ? ' class="low"' : '') ?>>
                 <td data-label="Name"><?= e($i->name) ?><?= $onlyReorder && $i->variant !== '' ? ' <span class="muted">' . e($i->variant) . '</span>' : '' ?><?= $i->sku !== '' ? ' <span class="muted">(' . e($i->sku) . ')</span>' : '' ?><?= $i->discontinued ? ' <span class="muted">(discontinued)</span>' : '' ?></td>
                 <?php if (!$onlyReorder): ?><td class="muted" data-label="Variant"><?= e($i->variant) ?></td><?php endif; ?>
-                <td class="num" data-label="Qty"><?= e((string) $i->qtyOnHand) ?><?= $needsReorder ? ' ⚠' : '' ?></td>
+                <td class="num<?= $i->qtyOnHand < 0 ? ' neg' : '' ?>" data-label="Qty"<?= $i->qtyOnHand < 0 ? ' title="More sold than recorded on hand: record the restock or correct the count"' : '' ?>><?= e((string) $i->qtyOnHand) ?><?= $needsReorder ? ' ⚠' : '' ?></td>
                 <td class="num" data-label="Cost">$<?= money($i->unitCost) ?></td>
                 <?php if (!$onlyReorder): ?><td class="num" data-label="Price">$<?= money($i->unitPrice) ?></td><?php endif; ?>
                 <?php if (!$onlyReorder): ?>

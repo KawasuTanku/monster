@@ -81,15 +81,18 @@ if ($uri === '/transactions/save' && $method === 'POST') {
     if ($t->itemId !== '' && $app->inv->find($t->itemId) === null && $t->itemId !== $before?->itemId) {
         $t->itemId = '';
     }
+    $touched = [];
     if (!$isEdit) {
-        $app->stock->apply($t, 1, true);
+        $touched[] = $app->stock->apply($t, 1, true);
     } elseif ($before !== null && \Monster\Stock::changed($before, $t)) {
-        $app->stock->apply($before, -1);
-        $app->stock->apply($t, 1);
+        $touched[] = $app->stock->apply($before, -1);
+        $touched[] = $app->stock->apply($t, 1);
     }
 
     $app->txns->save($t);
-    setFlash('Saved.');
+    // The item's latest state: an edit may touch the same item twice.
+    $touched = array_map(static fn($i) => $i === null ? null : $app->inv->find($i->id), $touched);
+    setFlash('Saved.' . \Monster\Stock::shortWarning($touched));
     header('Location: /transactions'); return;
 }
 
@@ -97,11 +100,9 @@ if ($uri === '/transactions/delete' && $method === 'POST') {
     if (csrfValid($_POST['csrf'] ?? null)) {
         $t = $app->txns->find($_POST['id'] ?? '');
         // Deleting a linked entry reverses its stock effect.
-        if ($t !== null) {
-            $app->stock->apply($t, -1);
-        }
+        $touched = $t !== null ? [$app->stock->apply($t, -1)] : [];
         $app->txns->delete($_POST['id'] ?? '');
-        setFlash('Deleted.');
+        setFlash('Deleted.' . \Monster\Stock::shortWarning($touched));
     }
     header('Location: /transactions'); return;
 }
