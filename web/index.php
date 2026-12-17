@@ -73,7 +73,7 @@ function handle_request(Monster\App $app)
 {
 // ---- API routes (read-only, bearer <REDACTED> auth) ----
 $apiUri = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
-if (str_starts_with($apiUri, '/api/')) {
+if ($apiUri === '/api' || str_starts_with($apiUri, '/api/')) {
     $apiMethod = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
     handle_api_request($app, $apiUri, $apiMethod);
     return;

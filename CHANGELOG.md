@@ -8,6 +8,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **API**: `/api/transactions` (paged, filtered, searchable) and
+  `/api/transactions/{id}`; `/api/customers` and `/api/customers/{id}` (tab
+  balances and statements); `/api/report/products` and
+  `/api/report/expenses`; `/api/cash/flow` and `/api/cash/{id}` (account
+  history); `/api/categories`; and `GET /api`, which lists the endpoints.
+- API report endpoints take the Report page's filters (`preset`, `from`,
+  `to`, `type`, `category`); `/api/report/summary` adds product margin and
+  the previous period, and `/api/stats` this month so far, cash on hand and
+  what customers owe. Inventory items add the order quantity and cost,
+  units sold in the look-back window and whether the reorder point is manual
+  or from sales velocity.
 - **Sell** (`/sell`): a quick-sale screen. Tap the drinks, pick Cash box,
   Bank, Venmo or a customer's tab, and record; each drink is a linked sale
   that takes its cans off stock. A different total is split across the
@@ -141,6 +152,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   servers holding ports 8137/8138, which later runs then tested against.
 - Expired session files in `data/sessions/` are now cleaned up (Ubuntu's PHP
   cleanup cron never covered the app's own session directory).
+- API: `/api/inventory/low` reported the value of only the low items as
+  `total_stock_value`; it is now the whole stock's value (the cost of the
+  suggested orders is `order_cost`).
+- API: `/api/stats` counted "transactions in the last 7 days" by when they
+  were typed in; it now goes by their date.
+- API: bad query parameters return `400` instead of silently giving
+  all-time figures; responses are marked `Cache-Control: no-store`.
 
 ## [0.2.0] - 2026-08-19
 

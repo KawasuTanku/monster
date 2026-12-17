@@ -208,17 +208,33 @@ into the users table automatically, with the owner as admin.
 ## API
 
 Read-only JSON, authenticated with `Authorization: Bearer <token>`. An admin
-creates or regenerates the token in **Settings**. All endpoints are `GET`:
+creates or regenerates the token in **Settings**. Every endpoint is `GET`;
+responses are sent with `Cache-Control: no-store`. `GET /api` lists them.
 
 | Endpoint | Returns |
 | --- | --- |
-| `/api/inventory` | all items with velocity / reorder metrics |
+| `/api/stats` | this month so far, cash on hand, owed by customers / to the owner, low-stock count, stock value, entries dated in the last 7 days |
+| `/api/inventory` | all items with velocity / reorder metrics and how many to order |
 | `/api/inventory/low` | only items that need reordering (not discontinued ones) |
-| `/api/inventory/{id}` | one item |
-| `/api/report/summary` | revenue, expenses, net, per-category totals |
+| `/api/inventory/{id}` | one item, with its lifetime units sold and revenue |
+| `/api/transactions` | sales and expenses, newest first, paged (`page`, `per_page` up to 200); also `q`, `customer_id`, `item_id`, `account_id` |
+| `/api/transactions/{id}` | one transaction |
+| `/api/customers` | tab customers: charged, paid, balance, last activity (`owing=1` for only those who owe) |
+| `/api/customers/{id}` | one customer and their statement, with the balance after each line |
+| `/api/report/summary` | the Report's figures: revenue, expenses, net, product margin, per-category totals, and the previous period |
 | `/api/report/monthly` | revenue, expenses and profit per month, with running profit |
-| `/api/cash` | balance of each money account and the total |
-| `/api/stats` | low-stock count, stock value, transactions in the last 7 days |
+| `/api/report/products` | item-linked sales per product: units, revenue, cost, profit, margin |
+| `/api/report/expenses` | expenses per category with each one's share |
+| `/api/cash` | balance of each money account, the total, and how many entries have no account |
+| `/api/cash/flow` | month-by-month money in and out (cash basis) |
+| `/api/cash/{id}` | one account and its history with a running balance |
+| `/api/categories` | categories with their transaction count and totals |
+
+The report, transaction and cash endpoints take the Report page's filters:
+`preset` (`this-month`, `last-month`, `last-3-months`, `this-year`,
+`last-year`, `all`) or `from` / `to` (`YYYY-MM-DD`), plus `type` (`sale`,
+`expense`, `all`) and `category`. Without a range they cover all time. A bad
+date, preset or number is refused with `400` instead of being ignored.
 
 `monster-status.sh` prints revenue, net profit and the low-stock count. Put the
 token in its `API_KEY` variable locally; don't commit it.

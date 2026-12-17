@@ -1168,7 +1168,100 @@ $invId = $mInv[1] ?? '';
 if ($invId !== '') {
     $itemApi = curl_with_token("$base/api/inventory/" . $invId, $apiToken);
     assertHas($itemApi, 'item', 'API /api/inventory/:id returns item object');
+    $itemJ = json_decode($itemApi, true);
+    assertHas(isset($itemJ['lifetime']['units_sold'], $itemJ['item']['order_qty'], $itemJ['item']['reorder_rule']) ? 'ok' : '', 'ok', 'API item has lifetime sales and reorder detail');
 }
+
+/** GET an API path; returns [status, decoded body]. */
+function api_get(string $url, string $token): array {
+    $ch = curl_init($url);
+    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $token]]);
+    $body = (string) curl_exec($ch);
+    $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+    return [$status, json_decode($body, true)];
+}
+$apiApp = cashApp();
+
+[$st, $j] = api_get("$base/api", $apiToken);
+assertHas($st === 200 && isset($j['endpoints']['GET /api/transactions']) ? 'ok' : '', 'ok', 'API /api lists the endpoints');
+
+// Low list: total_stock_value is all stock, not only the low items.
+[, $j] = api_get("$base/api/inventory/low", $apiToken);
+assertHas(abs(($j['meta']['total_stock_value'] ?? -1) - $apiApp->inv->totalStockValue()) < 0.001 ? 'ok' : '', 'ok', 'API /inventory/low meta.total_stock_value is the whole stock value');
+
+// Summary: all time matches the Report; a range is filtered and compared.
+[, $j] = api_get("$base/api/report/summary", $apiToken);
+$rep = new \Monster\Report($apiApp->txns, $apiApp->inv);
+$all = $rep->totals([]);
+assertHas(abs(($j['revenue'] ?? -1) - $all['revenue']) < 0.001 && abs(($j['net'] ?? -1) - $all['net']) < 0.001
+    && array_key_exists('margin_pct', $j['product'] ?? []) && $j['previous'] === null ? 'ok' : '', 'ok', 'API /report/summary all time matches the Report');
+[, $j] = api_get("$base/api/report/summary?preset=this-month", $apiToken);
+$pm = \Monster\Report::presets(date('Y-m-d'))['this-month'];
+$mt = $rep->totals(['from' => $pm['from'], 'to' => $pm['to']]);
+assertHas(($j['period']['preset'] ?? '') === 'this-month' && abs(($j['revenue'] ?? -1) - $mt['revenue']) < 0.001 && isset($j['previous']['from']) ? 'ok' : '', 'ok', 'API /report/summary?preset=this-month is filtered and has the previous period');
+[$st, $j] = api_get("$base/api/report/summary?from=2026-02-30", $apiToken);
+assertHas($st === 400 && str_contains($j['error'] ?? '', 'from') ? 'ok' : '', 'ok', 'API refuses an impossible date with 400');
+[$st] = api_get("$base/api/report/summary?preset=fortnight", $apiToken);
+assertHas($st === 400 ? 'ok' : '', 'ok', 'API refuses an unknown preset with 400');
+[, $j] = api_get("$base/api/report/summary?type=expense", $apiToken);
+assertHas(($j['revenue'] ?? -1) == 0 && ($j['expenses'] ?? 0) > 0 ? 'ok' : '', 'ok', 'API /report/summary?type=expense counts only expenses');
+
+[, $j] = api_get("$base/api/report/products", $apiToken);
+assertHas(is_array($j['products'] ?? null) && count($j['products']) === count($rep->products([])) ? 'ok' : '', 'ok', 'API /report/products matches the Report');
+[, $j] = api_get("$base/api/report/expenses", $apiToken);
+assertHas(is_array($j['categories'] ?? null) && count($j['categories']) === count($rep->expensesByCategory([])) ? 'ok' : '', 'ok', 'API /report/expenses matches the Report');
+
+// Transactions: paging, filters, one by id.
+$allTx = $apiApp->txns->all();
+[, $j] = api_get("$base/api/transactions?per_page=2", $apiToken);
+assertHas(($j['total'] ?? -1) === count($allTx) && count($j['transactions'] ?? []) === min(2, count($allTx))
+    && ($j['transactions'][0]['id'] ?? '') === $allTx[0]->id ? 'ok' : '', 'ok', 'API /transactions pages newest first');
+[, $j] = api_get("$base/api/transactions?type=sale&per_page=200", $apiToken);
+$onlySales = array_filter($j['transactions'] ?? [], static fn($t) => $t['type'] !== 'sale') === [];
+assertHas($onlySales && ($j['total'] ?? -1) === count($apiApp->txns->filtered(['type' => 'sale'])) ? 'ok' : '', 'ok', 'API /transactions?type=sale returns only sales');
+[$st, $j] = api_get("$base/api/transactions/" . $allTx[0]->id, $apiToken);
+assertHas($st === 200 && ($j['transaction']['id'] ?? '') === $allTx[0]->id && isset($j['transaction']['paid_with']) ? 'ok' : '', 'ok', 'API /transactions/:id returns one transaction');
+[$st] = api_get("$base/api/transactions/nope", $apiToken);
+assertHas($st === 404 ? 'ok' : '', 'ok', 'API /transactions/:id 404s for an unknown id');
+[$st] = api_get("$base/api/transactions?per_page=0", $apiToken);
+assertHas($st === 400 ? 'ok' : '', 'ok', 'API refuses per_page=0 with 400');
+
+// Customers: balances match the app, and the statement ends at the balance.
+[, $j] = api_get("$base/api/customers", $apiToken);
+$custOk = count($j['customers'] ?? []) === count($apiApp->customers->all()) && count($j['customers']) > 0;
+foreach ($j['customers'] ?? [] as $c) {
+    $custOk = $custOk && abs($c['balance'] - $apiApp->customers->find($c['id'])->balance($apiApp->tabs, $apiApp->txns)) < 0.001;
+}
+assertHas($custOk ? 'ok' : '', 'ok', 'API /customers balances match the Tabs page');
+$firstCust = $j['customers'][0]['id'] ?? '';
+[, $j] = api_get("$base/api/customers/$firstCust", $apiToken);
+$stmtTop = $j['statement'][0]['balance'] ?? 0.0;
+assertHas(isset($j['customer']['balance']) && abs($stmtTop - $j['customer']['balance']) < 0.001 ? 'ok' : '', 'ok', 'API /customers/:id statement runs to the balance');
+
+// Cash: account detail, cash flow, unassigned entries.
+[, $j] = api_get("$base/api/cash", $apiToken);
+assertHas(array_key_exists('unassigned_entries', $j ?? []) && isset($j['accounts'][0]['in_total']) ? 'ok' : '', 'ok', 'API /cash reports unassigned entries and in_total');
+[$st, $j] = api_get("$base/api/cash/acct_bank", $apiToken);
+assertHas($st === 200 && abs(($j['account']['balance'] ?? -1) - cashBal('acct_bank')) < 0.001
+    && (($j['entries'][0]['balance'] ?? $j['account']['balance']) == $j['account']['balance']) ? 'ok' : '', 'ok', 'API /cash/:id returns the account and its history');
+[, $j] = api_get("$base/api/cash/flow", $apiToken);
+assertHas(isset($j['months'], $j['totals']['net']) ? 'ok' : '', 'ok', 'API /cash/flow returns months and totals');
+
+[, $j] = api_get("$base/api/categories", $apiToken);
+assertHas(count($j['categories'] ?? []) === count($apiApp->categories->all()) ? 'ok' : '', 'ok', 'API /categories lists every category');
+
+[, $j] = api_get("$base/api/stats", $apiToken);
+assertHas(isset($j['month_to_date']['net'], $j['owed_by_customers']) && abs($j['cash_total'] - $apiApp->cash->totalCash()) < 0.001 ? 'ok' : '', 'ok', 'API /stats has month to date, cash and tabs');
+
+// Method and auth edges.
+$ch = curl_init("$base/api/stats");
+curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_CUSTOMREQUEST => 'POST', CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $apiToken]]);
+curl_exec($ch);
+assertHas(curl_getinfo($ch, CURLINFO_HTTP_CODE) === 405 ? 'ok' : '', 'ok', 'API refuses POST with 405');
+curl_close($ch);
+[$st] = api_get("$base/api/customers", 'wrong-token');
+assertHas($st === 401 ? 'ok' : '', 'ok', 'API new endpoints need the token');
 
 proc_terminate($proc);
 
