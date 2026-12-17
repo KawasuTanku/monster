@@ -80,20 +80,23 @@ if ($uri === '/transactions/save' && $method === 'POST') {
     if ($t->itemId !== '' && $app->inv->find($t->itemId) === null && $t->itemId !== $before?->itemId) {
         $t->itemId = '';
     }
-    $touched = [];
-    if (!$isEdit) {
-        $touched[] = $app->stock->apply($t, 1);
-    } elseif ($before !== null && \Monster\Stock::changed($before, $t)) {
-        // Another item, or a sale that was an expense, takes the cost of the
-        // item it now sells; a changed quantity keeps the cost it was sold at.
-        if ($t->itemId !== $before->itemId || $t->type !== $before->type || $t->type !== Transaction::TYPE_SALE) {
-            $t->unitCost = null;
+    // The entry and its stock change are saved together, or not at all.
+    $touched = $app->storage->transaction(static function () use ($app, $t, $before, $isEdit): array {
+        $touched = [];
+        if (!$isEdit) {
+            $touched[] = $app->stock->apply($t, 1);
+        } elseif ($before !== null && \Monster\Stock::changed($before, $t)) {
+            // Another item, or a sale that was an expense, takes the cost of the
+            // item it now sells; a changed quantity keeps the cost it was sold at.
+            if ($t->itemId !== $before->itemId || $t->type !== $before->type || $t->type !== Transaction::TYPE_SALE) {
+                $t->unitCost = null;
+            }
+            $touched[] = $app->stock->apply($before, -1);
+            $touched[] = $app->stock->apply($t, 1);
         }
-        $touched[] = $app->stock->apply($before, -1);
-        $touched[] = $app->stock->apply($t, 1);
-    }
-
-    $app->txns->save($t);
+        $app->txns->save($t);
+        return $touched;
+    });
     // The item's latest state: an edit may touch the same item twice.
     $touched = array_map(static fn($i) => $i === null ? null : $app->inv->find($i->id), $touched);
     setFlash('Saved.' . \Monster\Stock::shortWarning($touched));
@@ -104,8 +107,11 @@ if ($uri === '/transactions/delete' && $method === 'POST') {
     if (csrfValid($_POST['csrf'] ?? null)) {
         $t = $app->txns->find($_POST['id'] ?? '');
         // Deleting a linked entry reverses its stock effect.
-        $touched = $t !== null ? [$app->stock->apply($t, -1)] : [];
-        $app->txns->delete($_POST['id'] ?? '');
+        $touched = $app->storage->transaction(static function () use ($app, $t): array {
+            $touched = $t !== null ? [$app->stock->apply($t, -1)] : [];
+            $app->txns->delete($_POST['id'] ?? '');
+            return $touched;
+        });
         setFlash('Deleted.' . \Monster\Stock::shortWarning($touched));
     }
     header('Location: /transactions'); return;

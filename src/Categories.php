@@ -125,6 +125,12 @@ final class Categories
      */
     public function rename(string $from, string $to): int
     {
+        // Transactions, the Stock setting and the list change together.
+        return $this->storage->transaction(fn(): int => $this->doRename($from, $to));
+    }
+
+    private function doRename(string $from, string $to): int
+    {
         $to = self::clean($to);
         if ($to === '' || $from === $to) {
             return 0;
@@ -152,6 +158,11 @@ final class Categories
      * @throws \InvalidArgumentException when it is in use and $moveTo is empty or itself.
      */
     public function remove(string $name, string $moveTo = ''): int
+    {
+        return $this->storage->transaction(fn(): int => $this->doRemove($name, $moveTo));
+    }
+
+    private function doRemove(string $name, string $moveTo): int
     {
         $used = ($this->usage()[$name]['count'] ?? 0) > 0;
         $moveTo = self::clean($moveTo);

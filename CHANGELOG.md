@@ -152,6 +152,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   servers holding ports 8137/8138, which later runs then tested against.
 - Expired session files in `data/sessions/` are now cleaned up (Ubuntu's PHP
   cleanup cron never covered the app's own session directory).
+- **Half-saved actions**: a sale of several drinks, a transaction and its
+  stock change, a tab charge, a restock, and a category rename or removal
+  each wrote their rows one at a time, so a failure partway through could
+  leave part of it recorded. Each is now saved as one unit (all or
+  nothing), with the write lock taken up front.
 - **Past margins moved with every restock**: the Report costed every sale
   at the item's average cost today. A linked sale now records the cost when
   it is made (existing sales take today's cost on upgrade, so no figure

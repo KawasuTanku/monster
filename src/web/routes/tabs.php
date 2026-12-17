@@ -107,8 +107,11 @@ if (preg_match('#^/tabs/([a-zA-Z0-9_-]+)/charge$#', $uri, $m) && $method === 'PO
             $t->customerId = $customer->id;
             $t->itemId = $linkedItemId;
             $t->qty = $linkedQty;
-            $touched = [$app->stock->apply($t)];
-            $app->txns->save($t);
+            $touched = $app->storage->transaction(static function () use ($app, $t): array {
+                $touched = [$app->stock->apply($t)];
+                $app->txns->save($t);
+                return $touched;
+            });
             setFlash('Charge added.' . \Monster\Stock::shortWarning($touched));
         }
     }

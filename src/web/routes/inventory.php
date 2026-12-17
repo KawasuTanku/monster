@@ -116,8 +116,10 @@ if ($uri === '/inventory/restock' && $method === 'POST') {
             $t->itemId = $item->id;
             $t->qty = (float) $qty;
             $t->accountId = postedAccountId($app);
-            $app->stock->apply($t);
-            $app->txns->save($t);
+            $app->storage->transaction(static function () use ($app, $t): void {
+                $app->stock->apply($t);
+                $app->txns->save($t);
+            });
             setFlash('Restocked ' . $qty . ' — cost of $' . money($cost) . ' logged.');
         }
     }

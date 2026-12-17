@@ -1254,6 +1254,43 @@ assertHas(($byId['t_sale'] ?? null) === 1.25 && array_key_exists('t_exp', $byId)
 @unlink($oldDb);
 
 // ---------------------------------------------------------------------------
+// ALL OR NOTHING: a sale of several drinks that fails partway through keeps
+// none of its lines and moves no stock. A trigger makes the second line fail.
+// ---------------------------------------------------------------------------
+echo "\nALL OR NOTHING\n";
+$pdoAtomic = new \PDO('sqlite:' . $root . '/data_test/db.sqlite');
+$pdoAtomic->exec("CREATE TRIGGER smoke_fail_second BEFORE INSERT ON transactions
+    WHEN NEW.note = 'atomic-test' AND (SELECT COUNT(*) FROM transactions WHERE note = 'atomic-test') >= 1
+    BEGIN SELECT RAISE(ABORT, 'simulated failure'); END");
+$stockOf = static fn(string $id): int => cashApp()->inv->find($id)->qtyOnHand;
+[$costBefore, $negBefore, $txBefore] = [$stockOf($costId), $stockOf($negId), count(cashApp()->txns->all())];
+curl("$base/sell/record", $cookie, 'POST', [
+    'csrf' => $csrfOf(curl("$base/sell", $cookie)), 'qty' => [$costId => '1', $negId => '1'],
+    'payTo' => 'acct:acct_bank', 'note' => 'atomic-test',
+]);
+$pdoAtomic->exec('DROP TRIGGER smoke_fail_second');
+assertHas($txBefore === count(cashApp()->txns->all()) ? 'ok' : '', 'ok', 'a sale that fails on its second drink records no lines');
+assertHas($stockOf($costId) === $costBefore && $stockOf($negId) === $negBefore ? 'ok' : '', 'ok', 'and moves no stock');
+// Without the trigger the same sale goes through whole.
+curl("$base/sell/record", $cookie, 'POST', [
+    'csrf' => $csrfOf(curl("$base/sell", $cookie)), 'qty' => [$costId => '1', $negId => '1'],
+    'payTo' => 'acct:acct_bank', 'note' => 'atomic-test',
+]);
+assertHas(count(cashApp()->txns->all()) === $txBefore + 2 && $stockOf($costId) === $costBefore - 1 ? 'ok' : '', 'ok', 'the same sale without the failure records both drinks');
+
+// Storage::transaction itself: a throw rolls back, a nested call joins.
+$tStore = new \Monster\Storage($root . '/data_test/db.sqlite');
+try {
+    $tStore->transaction(static function () use ($tStore): void {
+        $tStore->setSetting('smoke_atomic', 'outer');
+        $tStore->transaction(static fn() => $tStore->setSetting('smoke_atomic2', 'inner'));
+        throw new \RuntimeException('stop');
+    });
+} catch (\RuntimeException) {
+}
+assertHas($tStore->getSetting('smoke_atomic') === null && $tStore->getSetting('smoke_atomic2') === null ? 'ok' : '', 'ok', 'a failed unit keeps none of its writes, nested ones included');
+
+// ---------------------------------------------------------------------------
 // API TESTS (before server shutdown)
 // ---------------------------------------------------------------------------
 echo "\nAPI TESTS\n";

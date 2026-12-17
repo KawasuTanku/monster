@@ -79,6 +79,43 @@ final class Storage
         return $this->file;
     }
 
+    private bool $inTransaction = false;
+
+    /**
+     * Run $fn as one unit: every write it makes is saved, or none is. Used
+     * where one action writes several rows (a sale's lines and their stock),
+     * so a failure partway through cannot leave half of it recorded. Nested
+     * calls join the outer unit. BEGIN IMMEDIATE takes the write lock up
+     * front, so another writer makes this wait (busy_timeout) instead of
+     * failing when it later turns from reading to writing.
+     *
+     * @template T
+     * @param callable(): T $fn
+     * @return T
+     */
+    public function transaction(callable $fn): mixed
+    {
+        if ($this->inTransaction) {
+            return $fn();
+        }
+        $this->pdo->exec('BEGIN IMMEDIATE');
+        $this->inTransaction = true;
+        try {
+            $result = $fn();
+            $this->pdo->exec('COMMIT');
+            return $result;
+        } catch (\Throwable $e) {
+            try {
+                $this->pdo->exec('ROLLBACK');
+            } catch (\Throwable) {
+                // Already rolled back by SQLite; report the original error.
+            }
+            throw $e;
+        } finally {
+            $this->inTransaction = false;
+        }
+    }
+
     /** Expose the underlying PDO for the repositories' SQL queries. */
     public function pdo(): \PDO
     {

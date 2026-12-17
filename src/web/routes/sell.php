@@ -101,23 +101,26 @@ if ($uri === '/sell/record' && $method === 'POST') {
     $category = $app->categories->ensure('Retail');
     $units = 0;
     $touched = [];
-    foreach ($lines as $line) {
-        $t = new Transaction();
-        $t->id = bin2hex(random_bytes(12));
-        $t->type = Transaction::TYPE_SALE;
-        $t->amount = $line['amount'];
-        $t->category = $category;
-        $t->note = $note;
-        $t->date = $date;
-        $t->createdAt = time();
-        $t->itemId = $line['item']->id;
-        $t->qty = (float) $line['qty'];
-        $t->accountId = $accountId;
-        $t->customerId = $customer?->id ?? '';
-        $touched[] = $app->stock->apply($t);
-        $app->txns->save($t);
-        $units += $line['qty'];
-    }
+    // Every line and its stock change are saved together, or not at all.
+    $app->storage->transaction(static function () use ($app, $lines, $category, $note, $date, $accountId, $customer, &$units, &$touched): void {
+        foreach ($lines as $line) {
+            $t = new Transaction();
+            $t->id = bin2hex(random_bytes(12));
+            $t->type = Transaction::TYPE_SALE;
+            $t->amount = $line['amount'];
+            $t->category = $category;
+            $t->note = $note;
+            $t->date = $date;
+            $t->createdAt = time();
+            $t->itemId = $line['item']->id;
+            $t->qty = (float) $line['qty'];
+            $t->accountId = $accountId;
+            $t->customerId = $customer?->id ?? '';
+            $touched[] = $app->stock->apply($t);
+            $app->txns->save($t);
+            $units += $line['qty'];
+        }
+    });
     $_SESSION['sellPayTo'] = $payTo;
     $where = $customer !== null ? 'on ' . $customer->name . "'s tab" : 'to ' . ($app->accounts->find($accountId)?->name ?? 'the account');
     setFlash('Sold ' . $units . ' unit' . ($units === 1 ? '' : 's') . ' for $' . money($total) . ', ' . $where . '.' . \Monster\Stock::shortWarning($touched));
